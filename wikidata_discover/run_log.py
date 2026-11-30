@@ -1,8 +1,8 @@
 """Run log: a record of every run in BigQuery, with large text in Cloud Storage.
 
-Four tables in dataset `academiabot` of project `wikidata-academia` (see "Run log" in
-AGENTS.md): runs, llm_calls, evidence, candidates, and nodes (week 5: one row per node of a
-hierarchy file). Full prompts and raw responses go
+Six tables in dataset `academiabot` of project `wikidata-academia` (see "Run log" in
+AGENTS.md): runs, llm_calls, evidence, candidates, nodes (week 5: one row per node of a
+hierarchy file), and checks. Full prompts and raw responses go
 to gs://academiabot/runs/<run_id>/llm_calls/<llm_call_id>/ and the row keeps the path.
 
 When BigQuery or the bucket cannot be reached, the rows and texts are written as JSON
@@ -31,7 +31,7 @@ from wikidata_discover import config
 
 logger = logging.getLogger(__name__)
 
-TABLES = ("runs", "llm_calls", "evidence", "candidates", "nodes")
+TABLES = ("runs", "llm_calls", "evidence", "candidates", "nodes", "checks")
 
 # Column name, BigQuery type, mode. JSON-shaped values (args, config, request_config)
 # are stored as JSON text in STRING columns.
@@ -104,11 +104,23 @@ SCHEMAS: Dict[str, List[tuple]] = {
         ("llm_call_ids", "STRING", "REPEATED"), ("provider", "STRING", "NULLABLE"),
         ("created_at", "TIMESTAMP", "NULLABLE"),
     ],
+    "checks": [
+        ("check_id", "STRING", "REQUIRED"), ("run_id", "STRING", "REQUIRED"),
+        ("invocation_id", "STRING", "REQUIRED"), ("node_id", "STRING", "NULLABLE"),
+        ("candidate_id", "STRING", "NULLABLE"), ("parent_id", "STRING", "NULLABLE"),
+        ("node_version", "STRING", "NULLABLE"), ("kind", "STRING", "NULLABLE"),
+        ("result", "STRING", "NULLABLE"), ("score", "FLOAT", "NULLABLE"),
+        ("detail", "STRING", "NULLABLE"), ("llm_call_ids", "STRING", "REPEATED"),
+        ("evidence_ids", "STRING", "REPEATED"), ("checked_at", "TIMESTAMP", "NULLABLE"),
+    ],
 }
 
-# pending and uncertain: week 5 alignment (a unit under a parent without a QID, and a unit
-# the snapshot does not have).
+# unaligned: not yet compared with Wikidata (Shuo's week 3 agreement runs, the week 4
+# subunits step), so linked, orphan, and missing do not apply yet. pending and uncertain:
+# week 5 alignment (a unit under a parent without a QID, and a unit the snapshot does not have).
 CANDIDATE_STATUSES = ("linked", "orphan", "missing", "unresolved", "unaligned", "pending", "uncertain")
+CHECK_KINDS = ("agreement", "judge", "page_status", "soft_404", "on_domain", "name_on_page", "verifier")
+CHECK_RESULTS = ("pass", "fail", "unclear")
 
 # Columns added after the tables were first created (week 3). setup_tables() adds them
 # to existing tables, and fills `legacy` with false on rows written before.
@@ -370,6 +382,22 @@ class RunLog:
             raise ValueError("a nodes row needs a node_id")
         self._add("nodes", {"created_at": now_iso(), **row})
 
+    def add_check(self, *, kind: str, result: str, candidate_id: Optional[str] = None,
+                  node_id: Optional[str] = None, **fields) -> str:
+        """Add one checks row: one automated check of one unit. It names the unit by
+        node_id or candidate_id (exactly one). Checks are append-only."""
+        if kind not in CHECK_KINDS:
+            raise ValueError(f"check kind must be one of {CHECK_KINDS}, got {kind!r}")
+        if result not in CHECK_RESULTS:
+            raise ValueError(f"check result must be one of {CHECK_RESULTS}, got {result!r}")
+        if bool(candidate_id) == bool(node_id):
+            raise ValueError("a check names exactly one of node_id or candidate_id")
+        check_id = new_id()
+        self._add("checks", {"check_id": check_id, "kind": kind, "result": result,
+                             "candidate_id": candidate_id, "node_id": node_id,
+                             "checked_at": now_iso(), **fields})
+        return check_id
+
     def add_evidence(self, *, url: str, http_status: Optional[int], content: Optional[bytes],
                      unit_names=(), final_url: Optional[str] = None, outcome: str = "ok",
                      detail: str = "", content_type: str = "", text: Optional[str] = None,
@@ -446,7 +474,7 @@ class RunLog:
         self._add("runs", self.run_row)
         self.flush()
         if self.enabled and self.local_written:
-            # All the files exist, even an empty evidence.jsonl, so a reader can tell
+            # Every table's file exists, even an empty evidence.jsonl, so a reader can tell
             # "nothing fetched" from "file lost".
             self.local_dir.mkdir(parents=True, exist_ok=True)
             for t in TABLES:
@@ -477,7 +505,7 @@ def describe(status: dict) -> str:
     bq = "ok" if status["bigquery"] == "ok" else "FAILED"
     bucket = "ok" if status["bucket"] == "ok" else "FAILED"
     text = (f"Run log {status['run_id']}: {rows['llm_calls']} LLM calls, {rows['candidates']} candidates, "
-            f"{rows['evidence']} evidence rows, {rows.get('nodes', 0)} nodes. BigQuery {config.GCP_PROJECT}.{config.RUNLOG_DATASET}: {bq}. "
+            f"{rows['evidence']} evidence rows, {rows.get('nodes', 0)} nodes, {rows.get('checks', 0)} checks. BigQuery {config.GCP_PROJECT}.{config.RUNLOG_DATASET}: {bq}. "
             f"Bucket {config.RUNLOG_BUCKET}: {bucket}.")
     if status["local_dir"]:
         text += f" Local copy: {status['local_dir']}"
