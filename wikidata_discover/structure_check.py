@@ -414,9 +414,12 @@ def main(argv=None) -> None:
     write_csv(OUT / "structure_flag_counts.csv", cs, list(cs[0]))
     spots = spot_check(rows)
     write_csv(OUT / "spot_check_d_e.csv", spots, list(spots[0]))
-    (OUT / "wikidata_reads" / "meta.json").parent.mkdir(parents=True, exist_ok=True)
-    if not a.reuse_reads:
-        (OUT / "wikidata_reads" / "ids_and_meta.json").write_text(json.dumps({"ids": ids, "meta": meta}))
+    # Save the reads only when this run made them. With --no-wikidata, ids and meta are empty,
+    # and with --reuse-reads they came from the file: writing either would replace the saved
+    # reads that a later --reuse-reads needs (review of pull request 31).
+    if not (a.no_wikidata or a.reuse_reads):
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text(json.dumps({"ids": ids, "meta": meta}))
     for c in cs:
         print(c)
 
