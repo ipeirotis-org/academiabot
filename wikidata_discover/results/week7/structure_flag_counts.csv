@@ -1,8 +1,8 @@
-flag,status,total,nyu-week6,snapshot-us-tier1,a1
-duplicate_items,flag,129,0,128,1
-same_name_as_university,flag,18,0,16,2
-no_label_no_p31,flag,193,0,1,192
-p31_contradicts_name,candidates for review,2344,20,2311,13
-attached_to_university,candidates for review,5426,0,5426,0
-several_parents,flag,38,38,0,0
-similar_name_other_type,flag,5,0,5,0
+flag,status,total,nyu-week6,snapshot-us-tier1,a1,spot_check_seed,spot_check_real,spot_check_note,suggested_fix
+duplicate_items,flag,129,0,128,1,,,,
+same_name_as_university,flag,18,0,16,2,,,,
+no_label_no_p31,flag,193,0,1,192,,,,
+p31_contradicts_name,candidates for review,2344,20,2311,13,20261130,4 of 10,"5 of the 6 wrong rows are a college or school typed ""faculty"", which fits on Wikidata; the 6th (Brandeis Business Program) is also typed degree program. 1,264 of 2,344 rows say ""P31 says faculty""; 1,177 of them have a school or college name","Do not count ""faculty"" as a contradiction for a college or school name (not applied; flag code unchanged)"
+attached_to_university,candidates for review,5426,0,5426,0,20261130,8 of 10,"Wrong: Rice Anthropology (already under its school), Wesleyan Sociology (the university has no schools). Cleveland State Counseling and Testing is counted real but is not an academic department. 4,378 of 5,426 rows are Q101... items; 4,331 have only P361 to the university (looks like one bulk import)",
+several_parents,flag,38,38,0,0,,,,
+similar_name_other_type,flag,5,0,5,0,,,,
