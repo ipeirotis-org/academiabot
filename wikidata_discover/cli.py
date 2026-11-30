@@ -30,6 +30,19 @@ def run_config(key_sources: dict, depth: int = 1) -> dict:
             "dataset": config.RUNLOG_DATASET, "bucket": config.RUNLOG_BUCKET}
 
 
+def extract_setup_from(args):
+    """The ExtractSetup for discover --depth 2. Without --extract: Shuo's week 6 choice
+    (Anthropic, search on, no judge, 3 samples, union). Stops on a bad combination."""
+    from wikidata_discover.extract_setup import ExtractSetup
+    setup = ExtractSetup(mode=args.extract or "one", provider=args.extract_provider, samples=args.samples,
+                         merge=args.merge, generators=tuple(args.generators), judge=args.judge)
+    try:
+        setup.check()
+    except ValueError as e:
+        raise SystemExit(f"discover: {e}. Nothing was run.")
+    return setup
+
+
 def check_only_provider() -> None:
     """Stop before any work when --provider names a provider that has no key."""
     if config.ONLY_PROVIDER and not llm_helpers.available_providers().get(config.ONLY_PROVIDER):
@@ -64,7 +77,7 @@ def discover_with_run_log(qids, argv) -> None:
 
 
 def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool = True,
-                           decide: str = "choose", replay_searches=None) -> None:
+                           decide: str = "choose", replay_searches=None, extract_setup=None) -> None:
     """discover --depth 2: one hierarchy file per university (week 5), with the run log."""
     from google.cloud import storage
     from wikidata_discover import hierarchy_file, node_register, subunits
@@ -77,6 +90,7 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
     identity = source_identity(run_dir)
     cfg = {**run_config(key_sources, depth), "expand": list(expand or []), "search": search, "decide": decide,
            "replay_searches": list(replay_searches or []),
+           "extract": extract_setup.record() if extract_setup else None,
            "study_away_file": str(hierarchy_file.STUDY_AWAY_FILE.name)}
     log = run_log.start(run_id, command="discover", args={"argv": argv}, qids=qids,
                         who=operator_identity(), git_commit=identity, run_config=cfg)
@@ -95,7 +109,9 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
             config.console.print(f"Replaying {len(preloaded)} saved search answers from {replay_searches}")
         aligner = hierarchy_file.SearchAligner(alignment.Searcher(log=log, preloaded=preloaded), decide,
                                                take_subtree=lambda q: snapshot.take_snapshot(q, max_units=300))
-    deps = hierarchy_file.Deps(pages=subunits.CitedPages(log), aligner=aligner)   # one fetch per cited URL per run
+    from wikidata_discover import extract_setup as xs
+    deps = hierarchy_file.Deps(pages=subunits.CitedPages(log), aligner=aligner,
+                               extract=xs.make_extract(extract_setup) if extract_setup else None)   # one fetch per cited URL per run
     outcome, done = "failed", []
     try:
         for qid in qids:
@@ -191,6 +207,17 @@ def run_cli():
                         "again (a search they did not save is still sent)")
     d.add_argument("--no-search", action="store_true",
                    help="With --depth 2: align against the snapshot only, as in week 5")
+    d.add_argument("--extract", choices=("one", "judge"), default=None,
+                   help="Extraction setup (depth 2). one: one provider, --samples times, merged by --merge "
+                        "(default: Anthropic, 3 samples, union). judge: two --generators and a --judge")
+    d.add_argument("--extract-provider", choices=config.PROVIDERS, default="anthropic",
+                   help="--extract one: the provider (default anthropic)")
+    d.add_argument("--samples", type=positive_int, default=3, help="--extract one: samples per unit (default 3)")
+    d.add_argument("--merge", choices=("union", "2of3"), default="union",
+                   help="--extract one: union keeps every name; 2of3 keeps a name 2 or more samples give")
+    d.add_argument("--generators", nargs=2, choices=config.PROVIDERS, default=("openai", "anthropic"),
+                   help="--extract judge: the two generators")
+    d.add_argument("--judge", choices=config.PROVIDERS, default="gemini", help="--extract judge: the judge")
     d.add_argument("--debug", action="store_true", help="Enable debug logging")
 
     u = sub.add_parser("subunits", help="Ask an AI for the sub-units of a university or school")
@@ -233,10 +260,13 @@ def run_cli():
                              "Nothing was run.")
         if args.replay_searches and args.no_search:
             raise SystemExit("discover: --replay-searches and --no-search do not go together. Nothing was run.")
+        if args.extract and args.depth != 2:
+            raise SystemExit("discover: --extract needs --depth 2. Nothing was run.")
         if args.depth == 2:
+            setup = extract_setup_from(args)
             hierarchy_with_run_log(args.university_qids, sys.argv[1:], depth=2, expand=args.expand,
                                    search=not args.no_search, decide=args.decide,
-                                   replay_searches=args.replay_searches)
+                                   replay_searches=args.replay_searches, extract_setup=setup)
         else:
             discover_with_run_log(args.university_qids, sys.argv[1:])
 
