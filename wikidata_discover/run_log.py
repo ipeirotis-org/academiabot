@@ -1,7 +1,8 @@
 """Run log: a record of every run in BigQuery, with large text in Cloud Storage.
 
-Five tables in dataset `academiabot` of project `wikidata-academia` (see "Run log" in
-AGENTS.md): runs, llm_calls, evidence, candidates, checks. Full prompts and raw responses go
+Six tables in dataset `academiabot` of project `wikidata-academia` (see "Run log" in
+AGENTS.md): runs, llm_calls, evidence, candidates, nodes (week 5: one row per node of a
+hierarchy file), and checks. Full prompts and raw responses go
 to gs://academiabot/runs/<run_id>/llm_calls/<llm_call_id>/ and the row keeps the path.
 
 When BigQuery or the bucket cannot be reached, the rows and texts are written as JSON
@@ -30,7 +31,7 @@ from wikidata_discover import config
 
 logger = logging.getLogger(__name__)
 
-TABLES = ("runs", "llm_calls", "evidence", "candidates", "checks")
+TABLES = ("runs", "llm_calls", "evidence", "candidates", "nodes", "checks")
 
 # Column name, BigQuery type, mode. JSON-shaped values (args, config, request_config)
 # are stored as JSON text in STRING columns.
@@ -82,6 +83,27 @@ SCHEMAS: Dict[str, List[tuple]] = {
         ("created_at", "TIMESTAMP", "NULLABLE"),
         ("legacy", "BOOLEAN", "NULLABLE"), ("source_file", "STRING", "NULLABLE"),
     ],
+    # Week 5. JSON-shaped fields (parent_links, country, evidence, ...) are JSON text.
+    # alignment_candidates, wikidata_duplicates, and merged_into are filled in week 6.
+    "nodes": [
+        ("node_id", "STRING", "REQUIRED"), ("run_id", "STRING", "REQUIRED"),
+        ("invocation_id", "STRING", "REQUIRED"), ("university_qid", "STRING", "NULLABLE"),
+        ("level", "INTEGER", "NULLABLE"), ("name", "STRING", "NULLABLE"),
+        ("aliases", "STRING", "REPEATED"), ("unit_type", "STRING", "NULLABLE"),
+        ("type_source", "STRING", "NULLABLE"), ("in_scope", "STRING", "NULLABLE"),
+        ("origin", "STRING", "NULLABLE"), ("parent_ids", "STRING", "REPEATED"),
+        ("parent_links", "STRING", "NULLABLE"), ("qid", "STRING", "NULLABLE"),
+        ("country", "STRING", "NULLABLE"), ("node_version", "STRING", "NULLABLE"),
+        ("alignment", "STRING", "NULLABLE"), ("alignment_reason", "STRING", "NULLABLE"),
+        ("alignment_candidates", "STRING", "NULLABLE"), ("wikidata_duplicates", "STRING", "NULLABLE"),
+        ("merged_into", "STRING", "NULLABLE"),
+        ("website", "STRING", "NULLABLE"), ("description", "STRING", "NULLABLE"),
+        ("source_url", "STRING", "NULLABLE"), ("evidence_ids", "STRING", "REPEATED"),
+        ("evidence", "STRING", "NULLABLE"), ("children_lookup", "STRING", "NULLABLE"),
+        ("flags", "STRING", "REPEATED"), ("candidate_ids", "STRING", "REPEATED"),
+        ("llm_call_ids", "STRING", "REPEATED"), ("provider", "STRING", "NULLABLE"),
+        ("created_at", "TIMESTAMP", "NULLABLE"),
+    ],
     "checks": [
         ("check_id", "STRING", "REQUIRED"), ("run_id", "STRING", "REQUIRED"),
         ("invocation_id", "STRING", "REQUIRED"), ("node_id", "STRING", "NULLABLE"),
@@ -94,8 +116,9 @@ SCHEMAS: Dict[str, List[tuple]] = {
 }
 
 # unaligned: not yet compared with Wikidata (Shuo's week 3 agreement runs, the week 4
-# subunits step), so linked, orphan, and missing do not apply yet.
-CANDIDATE_STATUSES = ("linked", "orphan", "missing", "unresolved", "unaligned")
+# subunits step), so linked, orphan, and missing do not apply yet. pending and uncertain:
+# week 5 alignment (a unit under a parent without a QID, and a unit the snapshot does not have).
+CANDIDATE_STATUSES = ("linked", "orphan", "missing", "unresolved", "unaligned", "pending", "uncertain")
 CHECK_KINDS = ("agreement", "judge", "page_status", "soft_404", "on_domain", "name_on_page", "verifier")
 CHECK_RESULTS = ("pass", "fail", "unclear")
 
@@ -353,6 +376,12 @@ class RunLog:
                                  "created_at": now_iso(), "legacy": False, **fields})
         return cid
 
+    def add_node(self, row: dict) -> None:
+        """Add one nodes row (a node of a hierarchy file, week 5)."""
+        if not row.get("node_id"):
+            raise ValueError("a nodes row needs a node_id")
+        self._add("nodes", {"created_at": now_iso(), **row})
+
     def add_check(self, *, kind: str, result: str, candidate_id: Optional[str] = None,
                   node_id: Optional[str] = None, **fields) -> str:
         """Add one checks row: one automated check of one unit. It names the unit by
@@ -476,7 +505,7 @@ def describe(status: dict) -> str:
     bq = "ok" if status["bigquery"] == "ok" else "FAILED"
     bucket = "ok" if status["bucket"] == "ok" else "FAILED"
     text = (f"Run log {status['run_id']}: {rows['llm_calls']} LLM calls, {rows['candidates']} candidates, "
-            f"{rows['evidence']} evidence rows, {rows['checks']} checks. BigQuery {config.GCP_PROJECT}.{config.RUNLOG_DATASET}: {bq}. "
+            f"{rows['evidence']} evidence rows, {rows.get('nodes', 0)} nodes, {rows.get('checks', 0)} checks. BigQuery {config.GCP_PROJECT}.{config.RUNLOG_DATASET}: {bq}. "
             f"Bucket {config.RUNLOG_BUCKET}: {bucket}.")
     if status["local_dir"]:
         text += f" Local copy: {status['local_dir']}"

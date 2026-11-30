@@ -79,7 +79,13 @@ wikidata_discover/results/quickstatements_*.qs
 wikidata_discover/results/dept_scores/
 wikidata_discover/results/agreement/
 wikidata_discover/results/judge/
+# Week 4 sub-unit CSVs (local outputs, like results/reports/)
 wikidata_discover/results/subunits/
 wikidata_discover/results/page_checks/
 wikidata_discover/results/verifier/
 wikidata_discover/results/setup_choice/
+# Week 5 hierarchy files and the local read-only register copy (the bucket keeps both)
+wikidata_discover/results/hierarchy/
+# Week 6 check outputs and A1 decisions (the bucket keeps the A1 run)
+wikidata_discover/results/week6/
+wikidata_discover/results/a1/
