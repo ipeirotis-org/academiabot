@@ -31,6 +31,8 @@ academiabot/
 │   ├── modeling_rules.py        # Week 7: docs/MODELING_RULES.md as pure functions; open rules give "held: rule open"
 │   ├── structure_check.py       # Extra beyond week 7: read-only flags a to g over NYU, us-tier1 snapshots, A1
 │   ├── duplicate_mapping.py     # Extra beyond week 7: suggested merges and original -> canonical QID -> node_id
+│   ├── extract_setup.py         # Week 8: discover --extract (one provider x samples, merged; or generators + judge)
+│   ├── replay.py                # Week 8: record every input of a depth 2 run; --replay RUN_ID [--strict]
 │   ├── data/                    # study_away_sites.json, extra_intermediates.pem (pinned CA certificate)
 │   ├── cloud/collect_function.py # Cloud Function (gen 2) entry point: one time slice of a run, on a schedule
 │   ├── requirements.txt
@@ -876,6 +878,33 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   University. Run 2026-11-30: 9 suggested merges of 129 duplicate flags. UAMS (Q7863741,
   Q101024194) is not one: same parent only, no shared website, location, or id (open question
   10.13).
+- Week 8 (Anya, branch `anya-week-8` from `anya-week-7`, 2026-11-30; its pull request goes
+  against `anya-week-7` until #31 is merged). `discover --depth 2` takes `--extract one|judge`.
+  Default (no `--extract`): Shuo's week 6 choice, Anthropic alone with web search, 3 samples
+  (`--samples`), merged by `--merge union` (or `2of3`). Union is the default until Shuo
+  confirms his rule: his notes (`week6-verifier/shuo_decisions.md`) are not in the repo or
+  the bucket. Each sample is its own call and cache file (`SUBUNIT_SAMPLE` in the key), so
+  sample 1 does not reuse a cache file made without a sample. A merged unit records
+  `named_by_samples`. `--extract judge --generators A B --judge C` unions two generators and
+  keeps what the judge (`judge_sampled`, sample 1) keeps.
+- Every depth 2 run now records its network inputs under `runs/<run_id>/replay/<kind>/`
+  (snapshot, subtree, unit, countries, is_university, page with base64 bytes) and its
+  settings (`replay/setup/run.json`), and uploads the LLM cache files it used under
+  `runs/<run_id>/cache/`. `--replay RUN_ID` reads them back, with the old run's settings;
+  the cache files go to `results/runs/<new run>/replay_cache` (results/cache is never used),
+  the register comes only from the saved `ids.loaded.json` and `cross_register.loaded.json`
+  and is never written, and the file goes only to `results/runs/<new run>/hierarchy/`.
+  `--strict` stops on any missing input: guards in `sparql_helpers._get`, `fetcher.fetch`,
+  `wikidata_api`, and the three LLM clients raise `config.ReplayMiss`, a BaseException so
+  that no "failed lookup" handler can swallow it. Runs before week 8 have no `replay/`
+  folder: only their snapshot (`hierarchy/<QID>/snapshot.json`), searches, and register
+  copies replay; a strict replay of them stops at the first page or unit.
+- `--apply-rules` runs `modeling_rules.apply_to_tree` after the tree is built and before ids
+  are assigned (offices, museums, libraries, chairs, and the university itself go to
+  `left_out` with their descendants; centers get in_scope "check"; open rules get "held:
+  rule open" flags), and parent links take rank, qualifiers, and `kind` from
+  `PARENT_LINK_RULES`. Counts are in the summary under `modeling_rules`. Off by default.
+- `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
   is not yet read by alignment or the id register.
