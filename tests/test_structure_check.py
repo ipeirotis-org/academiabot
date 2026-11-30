@@ -119,16 +119,12 @@ import json as _json
 import pytest
 
 
-@pytest.mark.parametrize("mode", ["--no-wikidata", "--reuse-reads"])
-def test_a_run_without_fresh_reads_leaves_the_saved_reads_unchanged(tmp_path, monkeypatch, mode):
-    """Review of pull request 31: --no-wikidata wrote empty dicts over ids_and_meta.json."""
+def run_main(tmp_path, monkeypatch, mode):
+    """One structure_check run on a made-up snapshot, with no Wikidata read. Returns
+    (week7 folder, the Wikidata calls asked)."""
     out, snaps = tmp_path / "week7", tmp_path / "snapshots"
-    (out / "wikidata_reads").mkdir(parents=True)
-    snaps.mkdir()
-    saved = out / "wikidata_reads" / "ids_and_meta.json"
-    saved.write_text(_json.dumps({"ids": {"Q2": {"isni": ["0000000000000001"], "ringgold": ["1"]}},
-                                  "meta": {"Q2": {"sitelinks": 3, "statements": 9}}}))
-    before = saved.read_bytes()
+    (out / "wikidata_reads").mkdir(parents=True, exist_ok=True)
+    snaps.mkdir(exist_ok=True)
     s = snap(unit("Q2", "Department of History", p31=("academic department",)),
              unit("Q3", "School of Law", p31=("academic department",)),
              unit("Q4", "College of Arts", p31=("academic department",)))
@@ -138,7 +134,7 @@ def test_a_run_without_fresh_reads_leaves_the_saved_reads_unchanged(tmp_path, mo
                                 "run_id": "r", "nodes": []}))
     labels = tmp_path / "labels.csv"
     labels.write_text("item_id,university_qid,university,unit_name,my_qid,second_qid,notes\n")
-    (tmp_path / "searches").mkdir()
+    (tmp_path / "searches").mkdir(exist_ok=True)
     (tmp_path / "decisions.jsonl").write_text("")
     (tmp_path / "nyu_snap.json").write_text(_json.dumps({"units": {}}))
     monkeypatch.setattr(sc, "OUT", out)
@@ -149,6 +145,41 @@ def test_a_run_without_fresh_reads_leaves_the_saved_reads_unchanged(tmp_path, mo
     sc.main([mode, "--a1-labels", str(labels), "--a1-searches", str(tmp_path / "searches"),
              "--a1-decisions", str(tmp_path / "decisions.jsonl"), "--nyu-snapshot", str(tmp_path / "nyu_snap.json")])
     assert (out / "structure_flags.csv").exists()          # the run did finish
+    return out, asked
+
+
+@pytest.mark.parametrize("mode", ["--no-wikidata", "--reuse-reads"])
+def test_a_run_without_fresh_reads_leaves_the_saved_reads_unchanged(tmp_path, monkeypatch, mode):
+    """Review of pull request 31: --no-wikidata wrote empty dicts over ids_and_meta.json."""
+    saved = tmp_path / "week7" / "wikidata_reads" / "ids_and_meta.json"
+    saved.parent.mkdir(parents=True)
+    saved.write_text(_json.dumps({"ids": {"Q2": {"isni": ["0000000000000001"], "ringgold": ["1"]}},
+                                  "meta": {"Q2": {"sitelinks": 3, "statements": 9}}}))
+    before = saved.read_bytes()
+    _, asked = run_main(tmp_path, monkeypatch, mode)
     assert saved.read_bytes() == before
     if mode == "--no-wikidata":
         assert asked == []
+
+
+def test_a_rerun_leaves_a_spot_check_file_with_verdicts_unchanged(tmp_path, monkeypatch):
+    """Review of pull request 31: a rerun wrote blank hand_check columns over the verdicts."""
+    out, _ = run_main(tmp_path, monkeypatch, "--no-wikidata")
+    spot = out / "spot_check_d_e.csv"
+    blank = spot.read_text()
+    assert sc.has_verdicts(spot) is False
+    lines = blank.splitlines()
+    lines[1] = lines[1][:-2] + "wrong,a student service office"   # the two hand columns end the row
+    spot.write_text("\n".join(lines) + "\n")
+    filled = spot.read_bytes()
+    assert sc.has_verdicts(spot) is True
+    run_main(tmp_path, monkeypatch, "--no-wikidata")
+    assert spot.read_bytes() == filled
+
+
+def test_a_spot_check_file_without_verdicts_is_written_again(tmp_path, monkeypatch):
+    out, _ = run_main(tmp_path, monkeypatch, "--no-wikidata")
+    spot = out / "spot_check_d_e.csv"
+    spot.write_text(spot.read_text().replace("seed", "old_seed", 1))
+    run_main(tmp_path, monkeypatch, "--no-wikidata")
+    assert spot.read_text().startswith("seed,")
