@@ -345,6 +345,18 @@ def spot_check(rows: List[dict], n: int = 10, seed: int = SPOT_SEED) -> List[dic
     return out
 
 
+def has_verdicts(path: Path) -> bool:
+    """True when a spot check file exists and a person filled in a hand_check or hand_notes
+    cell. A rerun must not replace it with blank columns (review of pull request 31)."""
+    if not path.exists():
+        return False
+    with path.open(newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            if any((v or "").strip() for k, v in row.items() if k and k.startswith(("hand_check", "hand_notes"))):
+                return True
+    return False
+
+
 def counts(rows: List[dict]) -> List[dict]:
     c = Counter(r["flag"] for r in rows)
     by_src = Counter((r["flag"], r["source"].split()[0]) for r in rows)
@@ -413,7 +425,10 @@ def main(argv=None) -> None:
     cs = counts(rows)
     write_csv(OUT / "structure_flag_counts.csv", cs, list(cs[0]))
     spots = spot_check(rows)
-    write_csv(OUT / "spot_check_d_e.csv", spots, list(spots[0]))
+    if has_verdicts(OUT / "spot_check_d_e.csv"):
+        print("spot_check_d_e.csv already has hand_check verdicts; left unchanged")
+    else:
+        write_csv(OUT / "spot_check_d_e.csv", spots, list(spots[0]))
     # Save the reads only when this run made them. With --no-wikidata, ids and meta are empty,
     # and with --reuse-reads they came from the file: writing either would replace the saved
     # reads that a later --reuse-reads needs (review of pull request 31).
