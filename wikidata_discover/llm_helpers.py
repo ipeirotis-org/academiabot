@@ -4,6 +4,7 @@ import re
 from typing import List, Dict, Any, Optional, Tuple
 from rich.console import Console
 import hashlib
+import threading
 import time
 from pathlib import Path
 
@@ -1795,11 +1796,25 @@ def align_yes_no_prompt(unit: Dict[str, Any], candidate: Dict[str, Any]) -> str:
             "Is this Wikidata item the same unit? Reply with one JSON object: same_unit true or false, and a reason.")
 
 
+_KEY_LOCKS: Dict[str, threading.Lock] = {}
+_KEY_LOCKS_GUARD = threading.Lock()
+
+
+def _key_lock(key: str) -> threading.Lock:
+    """One lock per cache key. Two threads that ask the same question at the same time
+    (two A1 candidate sets that give the same prompt) send it once: the second waits, then
+    reads the first answer from the cache (review of pull request 27)."""
+    with _KEY_LOCKS_GUARD:
+        return _KEY_LOCKS.setdefault(key, threading.Lock())
+
+
 def _align_json(purpose_label: str, prompt: str, schema: dict, logged: dict) -> Tuple[Dict[str, Any], List[str], Optional[str]]:
     """One alignment decision as JSON, from the cache or the first provider that answers
     with valid JSON (OpenAI, then Anthropic, then Gemini; or only --provider).
     Returns (payload, llm_call_ids, provider), with no shared state, so several decisions
-    can run at the same time. Raises LLMUnavailable when no provider answers."""
+    can run at the same time; the same question asked twice at once is sent once
+    (`_key_lock`). Raises LLMUnavailable when no provider answers; its `llm_call_ids` lists
+    the calls that failed."""
     call_ids: List[str] = []
     providers = chosen([("openai", config.LLM_MODEL), ("anthropic", config.ANTHROPIC_MODEL),
                         ("gemini", config.GEMINI_MODEL)])
@@ -1814,62 +1829,65 @@ def _align_json(purpose_label: str, prompt: str, schema: dict, logged: dict) -> 
                 "request_config": {"step": "align", "decide": purpose_label, "tools": [],
                                    "max_tokens": ALIGN_MAX_TOKENS, "configured_providers": configured}}
 
-    cached = _load_cache(key)
-    if isinstance(cached, dict) and "payload" in cached:
-        model = dict(providers).get(cached.get("provider"))
-        call_ids = [i for i in [_record_cache_hit(call_fields(cached.get("provider"), model), key)] if i]
-        return cached["payload"], call_ids, cached.get("provider")
-    for provider, model in providers:
-        if not enough_time_for_llm_call():
-            raise LLMDeadline("no time left for an alignment decision before the deadline")
-        call, t0, text = call_fields(provider, model), time.time(), None
-        try:
-            if provider == "openai":
-                require_key("OPENAI_API_KEY", config.OPENAI_API_KEY)
-                resp = _get_openai_client().with_options(**_client_options()).responses.create(
-                    model=model, instructions=ALIGN_SYSTEM, input=[{"role": "user", "content": prompt}],
-                    text={"format": {"type": "json_schema", "name": "align", "schema": schema, "strict": True}},
-                    max_output_tokens=ALIGN_MAX_TOKENS, store=False)
-                text = resp.output_text if resp.output else None
-            elif provider == "anthropic":
-                require_key("ANTHROPIC_API_KEY", config.ANTHROPIC_API_KEY)
-                resp = _get_anthropic_client().with_options(**_client_options()).messages.create(
-                    model=model, max_tokens=ALIGN_MAX_TOKENS,
-                    system=ALIGN_SYSTEM + "\nReply with one JSON object and nothing else, with these fields: "
-                    + json.dumps(schema["properties"]),
-                    messages=[{"role": "user", "content": prompt}])
-                text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
-            else:
-                require_key("GOOGLE_API_KEY", config.GOOGLE_API_KEY)
-                from google.genai import types as genai_types
-                resp = _get_gemini_client().models.generate_content(
-                    model=model, contents=[genai_types.Content(parts=[genai_types.Part.from_text(text=prompt)])],
-                    config=genai_types.GenerateContentConfig(
-                        system_instruction=ALIGN_SYSTEM, max_output_tokens=ALIGN_MAX_TOKENS,
-                        response_mime_type="application/json", http_options=_gemini_http_options(),
-                        thinking_config=genai_types.ThinkingConfig(thinking_budget=0)))
-                text = resp.text
-        except ValueError as e:              # no key: nothing was sent
-            logger.debug("alignment decision: %s not available (%s)", provider, e)
-            continue
-        except Exception as e:  # noqa: BLE001 - recorded, then the next provider
-            call_ids.append(_record_error(call, e, 1, t0))
-            logger.warning("alignment decision: %s failed (%s); trying the next provider", provider, e)
-            continue
-        call_id = _record_response(call, resp, text, 1, t0)
-        call_ids.append(call_id)
-        try:
-            payload = _parse_json_text(re.search(r"\{[\s\S]*\}", text or "").group(0))
-            missing = [k for k in schema["required"] if k not in payload]
-            if missing:
-                raise ValueError(f"missing fields {missing}")
-        except Exception as e:  # noqa: BLE001
-            logger.warning("alignment decision: %s gave no valid JSON (%s); trying the next provider", provider, e)
-            continue
-        _save_cache(key, {"payload": payload, "provider": provider})
-        _save_cache_meta(key, call_id)
-        return payload, [i for i in call_ids if i], provider
-    raise LLMUnavailable("no provider could make the alignment decision")
+    with _key_lock(key):
+        cached = _load_cache(key)
+        if isinstance(cached, dict) and "payload" in cached:
+            model = dict(providers).get(cached.get("provider"))
+            call_ids = [i for i in [_record_cache_hit(call_fields(cached.get("provider"), model), key)] if i]
+            return cached["payload"], call_ids, cached.get("provider")
+        for provider, model in providers:
+            if not enough_time_for_llm_call():
+                raise LLMDeadline("no time left for an alignment decision before the deadline")
+            call, t0, text = call_fields(provider, model), time.time(), None
+            try:
+                if provider == "openai":
+                    require_key("OPENAI_API_KEY", config.OPENAI_API_KEY)
+                    resp = _get_openai_client().with_options(**_client_options()).responses.create(
+                        model=model, instructions=ALIGN_SYSTEM, input=[{"role": "user", "content": prompt}],
+                        text={"format": {"type": "json_schema", "name": "align", "schema": schema, "strict": True}},
+                        max_output_tokens=ALIGN_MAX_TOKENS, store=False)
+                    text = resp.output_text if resp.output else None
+                elif provider == "anthropic":
+                    require_key("ANTHROPIC_API_KEY", config.ANTHROPIC_API_KEY)
+                    resp = _get_anthropic_client().with_options(**_client_options()).messages.create(
+                        model=model, max_tokens=ALIGN_MAX_TOKENS,
+                        system=ALIGN_SYSTEM + "\nReply with one JSON object and nothing else, with these fields: "
+                        + json.dumps(schema["properties"]),
+                        messages=[{"role": "user", "content": prompt}])
+                    text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+                else:
+                    require_key("GOOGLE_API_KEY", config.GOOGLE_API_KEY)
+                    from google.genai import types as genai_types
+                    resp = _get_gemini_client().models.generate_content(
+                        model=model, contents=[genai_types.Content(parts=[genai_types.Part.from_text(text=prompt)])],
+                        config=genai_types.GenerateContentConfig(
+                            system_instruction=ALIGN_SYSTEM, max_output_tokens=ALIGN_MAX_TOKENS,
+                            response_mime_type="application/json", http_options=_gemini_http_options(),
+                            thinking_config=genai_types.ThinkingConfig(thinking_budget=0)))
+                    text = resp.text
+            except ValueError as e:              # no key: nothing was sent
+                logger.debug("alignment decision: %s not available (%s)", provider, e)
+                continue
+            except Exception as e:  # noqa: BLE001 - recorded, then the next provider
+                call_ids.append(_record_error(call, e, 1, t0))
+                logger.warning("alignment decision: %s failed (%s); trying the next provider", provider, e)
+                continue
+            call_id = _record_response(call, resp, text, 1, t0)
+            call_ids.append(call_id)
+            try:
+                payload = _parse_json_text(re.search(r"\{[\s\S]*\}", text or "").group(0))
+                missing = [k for k in schema["required"] if k not in payload]
+                if missing:
+                    raise ValueError(f"missing fields {missing}")
+            except Exception as e:  # noqa: BLE001
+                logger.warning("alignment decision: %s gave no valid JSON (%s); trying the next provider", provider, e)
+                continue
+            _save_cache(key, {"payload": payload, "provider": provider})
+            _save_cache_meta(key, call_id)
+            return payload, [i for i in call_ids if i], provider
+        err = LLMUnavailable("no provider could make the alignment decision")
+        err.llm_call_ids = [i for i in call_ids if i]     # the failed calls, for the node
+        raise err
 
 
 def _decide_choose(unit: Dict[str, Any], candidates: List[Dict[str, Any]]) -> Dict[str, Any]:

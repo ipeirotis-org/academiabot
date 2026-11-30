@@ -17,7 +17,8 @@ fresh snapshot for 140 universities would take hours. Candidate sets:
 - alone: prefix only, and prefix plus one other kind (fulltext, university_name,
   other_names, website, tree)
 - cumulative: the kinds added one at a time in the order of alignment.SEARCH_KINDS
-Identical sets share one decision (the cache key is the prompt).
+Identical sets share one decision (the cache key is the prompt; two jobs that ask the same
+prompt at the same time send it once, because each cache key has its own lock).
 
 `score` computes, for each method (before = us-tier1, and each set and way to decide):
 - false-new rate: of the units the method calls new, the share that have a QID;
@@ -137,7 +138,9 @@ def run(bucket, log, workers: int = 4, out_dir: Path = None, searcher=None, choo
             snaps[uq] = load_snapshot(bucket, uq)
         u = unit_of(row)
         found, errors = searcher.run(u, lambda x, s=snaps[uq]: tree_matches(x["name"], s))
-        details = searcher.details([q for v in found.values() for q in v])
+        details, details_error = searcher.details_or_error([q for v in found.values() for q in v])
+        if details_error:     # every set of this unit is then uncertain, never "new"
+            errors = {**errors, "details": details_error}
         found_by_item[row["item_id"]] = (u, found, errors, details)
         if i % 10 == 0:
             config.console.print(f"A1 searches: {i} of {len(sheet)} units "
@@ -154,7 +157,8 @@ def run(bucket, log, workers: int = 4, out_dir: Path = None, searcher=None, choo
                                  exclude={answers[item]["university_qid"]}, choose_fn=choose_fn, yes_no_fn=yes_no_fn)
         return {"item_id": item, "kinds": list(kinds), "mode": mode, "status": r["status"], "qid": r["qid"],
                 "duplicates": r["duplicates"], "reason": r["reason"], "candidates": r["candidates"],
-                "search_errors": r["search_errors"], "llm_call_ids": r["llm_call_ids"], "provider": r["provider"]}
+                "search_errors": r["search_errors"], "decision_error": r["decision_error"],
+                "llm_call_ids": r["llm_call_ids"], "provider": r["provider"]}
     path = out_dir / "a1_decisions.jsonl"
     rows = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:

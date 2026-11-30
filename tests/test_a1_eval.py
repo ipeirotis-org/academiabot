@@ -176,3 +176,36 @@ def test_the_run_log_is_flushed_during_the_run(tmp_path):
            out_dir=tmp_path, searcher=alignment.Searcher(FakeWikidata()), choose_fn=choose,
            yes_no_fn=lambda u, c: {}, snapshots={"Q49110": None})
     assert Log.flushes >= 2          # after units 10 and 20, before the end
+
+
+def test_a_failed_details_query_or_decision_leaves_the_unit_uncertain_and_the_run_finishes(tmp_path):
+    """Review of pull request 27: one failed Wikidata details query or one decision that no
+    provider could make never stops the A1 run; that unit is uncertain in every set."""
+    from tests.test_alignment import FakeWikidata, _no_provider
+    sheet = ("item_id,unit_name,university,university_qid,unit_type,website_or_source_url,my_qid,second_qid,notes\n"
+             "A1-001,Wheelock College,Boston University,Q49110,School,,,,\n"
+             "A1-002,Law School,Boston University,Q49110,School,,,,\n")
+    answers = ("item_id,candidate_id,stratum,status,matched_qid,matched_label,university_qid,name,source_file\n"
+               "A1-001,c1,missing,missing,,,Q49110,Wheelock College,x\n"
+               "A1-002,c2,missing,missing,,,Q49110,Law School,x\n")
+    bucket = _Bucket({"a1/a1_labeling_sheet.csv": sheet, "a1/a1_pipeline_answers.csv": answers})
+    import json
+    wd = FakeWikidata(fulltext={"Wheelock College": ["Q9"]}, broken={"details"})
+    path = a1.run(bucket, None, workers=2, out_dir=tmp_path / "details", searcher=alignment.Searcher(wd),
+                  choose_fn=lambda u, c: {"choice": None, "also_same_unit": [], "reason": "", "llm_call_ids": [],
+                                          "provider": "f"},
+                  yes_no_fn=lambda u, c: {"same_unit": False, "reason": "", "llm_call_ids": [], "provider": "f"},
+                  snapshots={"Q49110": None})
+    lines = [json.loads(l) for l in path.read_text().splitlines()]
+    assert "details" in [l for l in lines if l["item_id"] == "A1-001" and "searches" in l][0]["search_errors"]
+    wheelock = [l for l in lines if "mode" in l and l["item_id"] == "A1-001"]
+    assert len(wheelock) == len(a1.distinct_sets()) * 2 and {l["status"] for l in wheelock} == {"uncertain"}
+    law = [l for l in lines if "mode" in l and l["item_id"] == "A1-002"]
+    assert {l["status"] for l in law} == {"new"}      # nothing found, no details query sent
+
+    wd2 = FakeWikidata(items={"Q9": {"label": "BU Wheelock College"}}, fulltext={"Wheelock College": ["Q9"]})
+    path2 = a1.run(bucket, None, workers=2, out_dir=tmp_path / "decision", searcher=alignment.Searcher(wd2),
+                   choose_fn=_no_provider(), yes_no_fn=_no_provider(), snapshots={"Q49110": None})
+    rows = [json.loads(l) for l in path2.read_text().splitlines() if '"mode"' in l]
+    found = [r for r in rows if r["item_id"] == "A1-001" and "fulltext" in r["kinds"]]
+    assert found and all(r["status"] == "uncertain" and r["decision_error"] for r in found)

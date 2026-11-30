@@ -20,7 +20,9 @@ with the run, so a replay sees the same candidates.
 Then an LLM decides (llm_helpers): it picks one item from the list or none ("choose", the
 default), or answers yes or no for each item ("yes-no", behind --decide yes-no, for
 research question A1). A unit is "new" only when every search ran and the decision is
-none. A search that failed makes the unit "uncertain", never "new".
+none. A search that failed makes the unit "uncertain", never "new". So does a failed
+details query, or a decision that no provider could make: the unit stays "uncertain" and
+the rest of the run goes on (review of pull request 27).
 """
 import hashlib
 import json
@@ -243,6 +245,14 @@ class Searcher:
             out.update(parse_details(self.ask(details_query(qids[i:i + DETAILS_BATCH]))))
         return out
 
+    def details_or_error(self, qids: List[str]) -> Tuple[Dict[str, dict], Optional[str]]:
+        """(details, None), or ({}, error text) when a details query failed after its
+        retries. The caller makes the unit "uncertain"; one failed query never stops the run."""
+        try:
+            return self.details(qids), None
+        except Exception as e:  # noqa: BLE001 - the unit cannot become "new" now
+            return {}, f"{type(e).__name__}: {str(e)[:160]}"
+
 
 def load_saved_responses(bucket, run_id: str) -> Dict[str, List[dict]]:
     """{query: bindings} for every search response a run saved under
@@ -311,7 +321,11 @@ def decide(unit: dict, candidates: List[dict], mode: str = "choose",
         raise ValueError(f"decide: mode must be one of {DECIDE_MODES}, got {mode!r}")
     per, ids, provider = {}, [], None
     for c in shown:
-        r = yes_no_fn(unit, c)
+        try:
+            r = yes_no_fn(unit, c)
+        except llm_helpers.LLMUnavailable as e:   # keep the calls made so far for the node
+            e.llm_call_ids = ids + list(getattr(e, "llm_call_ids", None) or [])
+            raise
         per[c["qid"]] = {"same_unit": r["same_unit"], "reason": r["reason"]}
         ids += r["llm_call_ids"]
         provider = provider or r["provider"]
@@ -332,15 +346,24 @@ def align_unit(unit: dict, searcher: Searcher, mode: str = "choose", kinds: Iter
                found=None, errors=None, details=None, choose_fn=None, yes_no_fn=None) -> dict:
     """Search (unless `found` is given), then decide. Returns the decision plus
     "status" (aligned, new, or uncertain), "candidates" (every item looked at, with how it
-    was found and whether it was chosen), and "search_errors"."""
+    was found and whether it was chosen), "search_errors" (a failed details query is
+    `details`), and "decision_error" (no provider could decide; None otherwise)."""
     kinds = list(kinds)
     if found is None:
         found, errors = searcher.run(unit, tree_fn, kinds)
-    errors = {k: v for k, v in (errors or {}).items() if k in kinds}
+    errors = {k: v for k, v in (errors or {}).items() if k in kinds or k == "details"}
     if details is None:
-        details = searcher.details([q for k in kinds for q in found.get(k) or []])
+        details, details_error = searcher.details_or_error([q for k in kinds for q in found.get(k) or []])
+        if details_error:
+            errors["details"] = details_error
     pool = candidate_pool(found, details, kinds, exclude)
-    d = decide(unit, pool, mode, choose_fn, yes_no_fn)
+    decision_error = None
+    try:
+        d = decide(unit, pool, mode, choose_fn, yes_no_fn)
+    except llm_helpers.LLMUnavailable as e:    # one failed decision must not stop the run
+        decision_error = f"{type(e).__name__}: {str(e)[:160]}"
+        d = {"qid": None, "duplicates": [], "reason": decision_error, "per_candidate": {},
+             "llm_call_ids": list(getattr(e, "llm_call_ids", None) or []), "provider": None}
     cands = [{"qid": c["qid"], "label": c.get("label"), "found_by": c["found_by"], "chosen": c["qid"] == d["qid"],
               **({"same_unit": d["per_candidate"][c["qid"]]["same_unit"]} if c["qid"] in d["per_candidate"] else {})}
              for c in pool]
@@ -350,6 +373,9 @@ def align_unit(unit: dict, searcher: Searcher, mode: str = "choose", kinds: Iter
     elif errors:
         status = "uncertain"
         reason = "a search failed (" + "; ".join(f"{k}: {v}" for k, v in errors.items()) + "); not called new"
+    elif decision_error:
+        status = "uncertain"
+        reason = f"no AI could make the decision ({decision_error}); not called new"
     elif d["duplicates"]:
         status = "uncertain"
         reason = d["reason"]
@@ -357,4 +383,4 @@ def align_unit(unit: dict, searcher: Searcher, mode: str = "choose", kinds: Iter
         status = "new"
         reason = f"no item after every search ({', '.join(kinds)}); {d['reason']}"
     return {**d, "status": status, "reason": reason, "candidates": cands, "search_errors": errors,
-            "found": {k: found.get(k) or [] for k in kinds}}
+            "decision_error": decision_error, "found": {k: found.get(k) or [] for k in kinds}}

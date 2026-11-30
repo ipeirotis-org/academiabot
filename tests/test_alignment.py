@@ -18,7 +18,7 @@ class FakeWikidata:
         self.prefix = prefix or {}          # text -> [qid]
         self.fulltext = fulltext or {}      # text -> [qid]
         self.sites = sites or {}            # url -> qid
-        self.broken = set(broken)           # kinds that fail: "fulltext", ...
+        self.broken = set(broken)           # kinds that fail: "fulltext", ..., or "details"
         self.queries = []
 
     def __call__(self, q):
@@ -38,6 +38,8 @@ class FakeWikidata:
             urls = re.findall(r"<([^>]+)>", q.split("VALUES ?site")[1].split("}")[0])
             return [{"item": uri(self.sites[u])} for u in urls if u in self.sites]
         if "VALUES ?item" in q:
+            if "details" in self.broken:
+                raise RuntimeError("HTTP 504 after 3 retries")
             rows = []
             for x in re.findall(r"wd:(Q\d+)", q):
                 d = self.items.get(x)
@@ -281,3 +283,124 @@ def test_generic_hits_never_push_a_precise_hit_out_of_the_candidate_list():
     pool = al.candidate_pool(found, details, al.SEARCH_KINDS)
     assert len(pool) == al.MAX_CANDIDATES and pool[0]["qid"] == "Q5"
     assert pool[0]["found_by"] == ["university_name", "tree"]
+
+
+# ── review of pull request 27: a failure leaves one unit uncertain, never stops the run ──
+
+def _no_provider(call_ids=()):
+    from wikidata_discover import llm_helpers
+
+    def fn(*a, **k):
+        e = llm_helpers.LLMUnavailable("no provider could make the alignment decision")
+        e.llm_call_ids = list(call_ids)
+        raise e
+    return fn
+
+
+def test_a_failed_decision_makes_a_unit_uncertain_never_new():
+    wd = FakeWikidata(items={"Q9": {"label": "BU Wheelock College"}}, fulltext={"Wheelock College": ["Q9"]})
+    r = al.align_unit(unit(), al.Searcher(wd), choose_fn=_no_provider(["c1", "c2"]))
+    assert r["status"] == "uncertain" and r["qid"] is None
+    assert r["decision_error"].startswith("LLMUnavailable")
+    assert "not called new" in r["reason"] and r["llm_call_ids"] == ["c1", "c2"]   # the failed calls
+    assert r["candidates"] == [{"qid": "Q9", "label": "BU Wheelock College", "found_by": ["fulltext"],
+                                "chosen": False}]
+
+
+def test_a_failed_yes_no_answer_keeps_the_earlier_calls_and_makes_the_unit_uncertain():
+    wd = FakeWikidata(items={"Q1": {"label": "A"}, "Q2": {"label": "B"}}, fulltext={"Wheelock College": ["Q1", "Q2"]})
+
+    def yes_no(u, c):
+        if c["qid"] == "Q2":
+            _no_provider(["c2"])()
+        return {"same_unit": True, "reason": "fake", "llm_call_ids": ["c1"], "provider": "fake"}
+    r = al.align_unit(unit(), al.Searcher(wd), "yes-no", yes_no_fn=yes_no)
+    assert r["status"] == "uncertain" and r["qid"] is None and r["llm_call_ids"] == ["c1", "c2"]
+
+
+def test_a_deadline_still_stops_the_attempt():
+    from wikidata_discover import llm_helpers
+    wd = FakeWikidata(items={"Q9": {"label": "BU Wheelock College"}}, fulltext={"Wheelock College": ["Q9"]})
+
+    def late(*a, **k):
+        raise llm_helpers.LLMDeadline("no time left")
+    with pytest.raises(llm_helpers.LLMDeadline):
+        al.align_unit(unit(), al.Searcher(wd), choose_fn=late)
+
+
+def test_a_failed_details_query_makes_a_unit_uncertain_never_new():
+    wd = FakeWikidata(fulltext={"Wheelock College": ["Q9"]}, broken={"details"})
+    choose = chooser("Q9")
+    r = al.align_unit(unit(), al.Searcher(wd), choose_fn=choose)
+    assert r["status"] == "uncertain" and r["qid"] is None and "details" in r["search_errors"]
+    assert choose.calls == []                       # nothing to show the AI without the details
+    # With no QIDs found, no details query is sent, so nothing can fail: the unit is new.
+    empty = al.align_unit(unit(), al.Searcher(FakeWikidata(broken={"details"})), choose_fn=chooser(None))
+    assert empty["status"] == "new"
+
+
+def test_one_failed_decision_or_details_query_does_not_stop_the_hierarchy_file(tmp_path, monkeypatch):
+    w = World(tmp_path, monkeypatch)
+    wd = FakeWikidata(items={"Q60": {"label": "Test University School of Music"}},
+                      fulltext={"School of Music": ["Q60"]})
+    deps = w.deps()
+    deps.aligner = hf.SearchAligner(al.Searcher(wd), "choose", choose_fn=_no_provider())
+    w.deps = lambda: deps
+    doc, _, _ = w.run()
+    music = by_name(doc)["School of Music"]
+    assert music["alignment"] == "uncertain" and "no AI could make the decision" in music["alignment_reason"]
+
+    w2 = World(tmp_path / "second", monkeypatch)
+    deps2 = w2.deps()
+    deps2.aligner = hf.SearchAligner(al.Searcher(FakeWikidata(fulltext={"School of Music": ["Q60"]},
+                                                              broken={"details"})),
+                                     "choose", choose_fn=chooser("Q60"))
+    w2.deps = lambda: deps2
+    doc2, _, _ = w2.run()
+    music2 = by_name(doc2)["School of Music"]
+    assert music2["alignment"] == "uncertain" and "details" in music2["alignment_reason"]
+
+
+def test_the_same_decision_asked_twice_at_once_is_sent_once(tmp_path, monkeypatch):
+    """Two A1 candidate sets can give one prompt. Run at the same time, they must share
+    one answer, not send two calls that can disagree."""
+    import threading
+    import time as _time
+    from wikidata_discover import config, llm_helpers as lh
+    monkeypatch.setattr(lh, "_CACHE_DIR", tmp_path)
+    monkeypatch.setattr(config, "OPENAI_API_KEY", "k")
+    monkeypatch.setattr(config, "ONLY_PROVIDER", "openai")
+    sent = []
+
+    class R:
+        output = ["x"]
+
+        def __init__(self, n):
+            self.output_text = json.dumps({"choice": "Q1" if n == 1 else "none", "also_same_unit": [],
+                                           "reason": f"answer {n}"})
+
+    class Client:
+        def with_options(self, **kw):
+            return self
+
+        class responses:
+            @staticmethod
+            def create(**kw):
+                sent.append(1)
+                n = len(sent)
+                _time.sleep(0.2)            # both threads are inside the call at once without the lock
+                return R(n)
+    monkeypatch.setattr(lh, "_get_openai_client", lambda: Client())
+    cands = [{"qid": "Q1", "label": "A"}]
+    out = []
+    threads = [threading.Thread(target=lambda: out.append(lh._decide_choose({"name": "X"}, cands)))
+               for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(sent) == 1
+    assert [r["choice"] for r in out] == ["Q1", "Q1"]
+    # A different prompt is not held back by the lock of another prompt.
+    lh._decide_choose({"name": "Y"}, cands)
+    assert len(sent) == 2

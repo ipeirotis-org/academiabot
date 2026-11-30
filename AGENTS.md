@@ -796,6 +796,22 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   P31 filter misses them (A1-040, A1-055, A1-045 linked to articles); planned fix: drop
   candidates with no label and no P31. Known gap: a department listed under several schools
   (NYU Mathematics, 5 nodes) is held for a person by the two-nodes-one-QID rule (week 7).
+- Since 2026-11-30 (review of pull request 27): when the details query fails after its
+  retries (`Searcher.details_or_error`, error kind `details`), or no provider can make the
+  decision (`LLMUnavailable`), the unit is "uncertain" and the run continues. The node keeps
+  the ids of the failed calls (`LLMUnavailable.llm_call_ids`). `LLMDeadline` still stops the
+  attempt. `_align_json` holds one lock per cache key (`_key_lock`), so two A1 jobs with the
+  same prompt send one call and share its answer.
+- The scored A1 run `a1-eval-20261118T145714Z-8af05f` ran before the lock (checked
+  2026-11-30 in `llm_calls` and `a1_decisions.jsonl`). It had no failed decision, but 103
+  prompts were sent 2 or more times (277 calls). One of them changed a result: A1-091
+  (Auburn "Graduate School", label none) got Q137797107 in the set that ends with
+  other_names and none in the two larger sets, from one prompt. With one call, all three sets
+  would get the same answer. If that answer is Q137797107, the "all six searches, choose"
+  false-link rate (reviewed labels) is 4.8%, not 2.3%; if it is none, the set that ends with
+  other_names drops from 5.0% to 2.4%. Rescoring cannot settle this; only a new run can.
+  Yes-no had no such case. The run before the ranking fix (`...140956Z-d21ff0`) had 4 (A1-046
+  choose; A1-040, A1-043, A1-055 yes-no).
 - NYU runs: week 5 full run `discover-20261118T033819Z-768cb9` (624 nodes, 27 min, about
   $8.40; no cache about $10.50); check 5 `discover-20261118T090518Z-e73506` and
   `discover-20261118T092730Z-283d9b` (624 of 624 ids). Week 6 run 1
