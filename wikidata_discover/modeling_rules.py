@@ -268,3 +268,95 @@ def attached_to_university(unit_parent_qids: Iterable[str], university_qid: str,
     if unit_type == "department" and university_qid in set(unit_parent_qids):
         return f"{HELD}: a department attached to the university, not to its school (question 10.6)"
     return None
+
+
+# ── discover --apply-rules: the rules on a tree from hierarchy_file.build_tree ──
+
+PROTECTED_TYPES = ("school", "campus", "department", "program")
+
+
+def _held_qid(n: dict) -> Optional[str]:
+    for f in n.get("flags") or []:
+        m = re.match(r"same QID (Q\d+) as another unit", f)
+        if m:
+            return m.group(1)
+    return n.get("qid")
+
+
+def apply_to_tree(tree: dict, root_qid: str) -> Dict[str, int]:
+    """Apply the decided and proposed rules to the nodes of a tree (before ids are assigned),
+    and flag every case of an open rule with HELD. Changes tree in place; returns counts.
+
+    - scope (rules 1, 6, 7, 9.2): an office, museum, library, chair, or the university itself
+      is moved to left_out with its descendants. A name word alone never removes a unit typed
+      school, campus, department, or program whose name also says so ("School of Library
+      Science"): it is flagged instead.
+    - centers, institutes, labs (10.7): in_scope "check" and a HELD flag.
+    - wrong P31 (9.5): a flag; the type stays the one from the name and the page.
+    - one unit (one QID) under several parents (10.1, 10.3): a HELD flag naming the parents.
+    - a department attached to the university on Wikidata (10.6): a HELD flag.
+    Parent link rank and qualifiers come from PARENT_LINK_RULES (hierarchy_file.parent_links)."""
+    nodes, snap = tree["nodes"], tree.get("snapshot") or {"units": {}}
+    root = next(n for n in nodes if n.get("is_root"))
+    by_key = {n["key"]: n for n in nodes}
+    counts = {"left_out": 0, "held_center": 0, "p31_reported": 0, "held_several_parents": 0,
+              "held_attached_to_university": 0, "name_word_checked": 0}
+    remove = set()
+    for n in nodes:
+        if n.get("is_root"):
+            continue
+        su = snap["units"].get(n.get("qid") or "") or {}
+        p31 = [p.get("qid") for p in su.get("P31") or []]
+        out, why = scope(n["name"], p31, root["name"], n.get("qid"), root_qid)
+        if out == "no":
+            if n["unit_type"] in PROTECTED_TYPES and type_from_name(n["name"]) in PROTECTED_TYPES \
+                    and "9.2" not in why and "rule 7" not in why:
+                n["flags"].append(f"check: {why}, but the name and type say {n['unit_type']} (modeling rules)")
+                counts["name_word_checked"] += 1
+            else:
+                remove.add(n["key"])
+                n["_why"] = f"modeling rules: {why}"
+            continue
+        if out == HELD and n["unit_type"] not in PROTECTED_TYPES:
+            n["in_scope"] = "check"
+            n["flags"].append(f"{HELD}: {why}")
+            counts["held_center"] += 1
+        why31 = p31_conflict(n["name"], [p.get("label") or "" for p in su.get("P31") or []])
+        if why31:
+            n["flags"].append(f"wrong P31 reported: {why31}")
+            counts["p31_reported"] += 1
+        if n["unit_type"] == "department" and root_qid in {p["parent"] for p in su.get("parents") or []}:
+            n["flags"].append(f"{HELD}: Wikidata attaches this department to the university, "
+                              "not to its school (question 10.6)")
+            counts["held_attached_to_university"] += 1
+    # descendants of a removed unit go with it
+    changed = True
+    while changed:
+        changed = False
+        for n in nodes:
+            if n["key"] not in remove and n.get("parent_keys") and all(k in remove for k in n["parent_keys"]
+                                                                        if k in by_key):
+                if any(k in remove for k in n["parent_keys"]):
+                    remove.add(n["key"])
+                    n["_why"] = "modeling rules: its parent was left out"
+                    changed = True
+    for n in nodes:
+        if n["key"] in remove:
+            tree["left_out"].append({"name": n["name"], "qid": n.get("qid"), "level": n.get("level"),
+                                     "origin": n.get("origin"), "reason": n.pop("_why")})
+            counts["left_out"] += 1
+    tree["nodes"] = [n for n in nodes if n["key"] not in remove]
+    groups: Dict[str, List[dict]] = {}
+    for n in tree["nodes"]:
+        q = _held_qid(n)
+        if q and not n.get("is_root"):
+            groups.setdefault(q, []).append(n)
+    names = {n["key"]: n["name"] for n in tree["nodes"]}
+    for q, ns in groups.items():
+        parents = sorted({names.get(k, k) for n in ns for k in n.get("parent_keys") or []})
+        if len(parents) > 1:
+            for n in ns:
+                n["flags"].append(f"{HELD}: {q} sits under {len(parents)} parents ({'; '.join(parents)}); "
+                                  "one unit with several parents or several units (questions 10.1, 10.3)")
+                counts["held_several_parents"] += 1
+    return counts

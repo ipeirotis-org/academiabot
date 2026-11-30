@@ -78,7 +78,7 @@ def discover_with_run_log(qids, argv) -> None:
 
 def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool = True,
                            decide: str = "choose", replay_searches=None, extract_setup=None,
-                           replay_run=None, strict: bool = False) -> None:
+                           replay_run=None, strict: bool = False, apply_rules: bool = False) -> None:
     """discover --depth 2: one hierarchy file per university (week 5), with the run log.
     Every input from the network is recorded in the run folder (week 8). With replay_run,
     the inputs come from that run's folder (see replay.py); strict stops on any miss."""
@@ -94,7 +94,7 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
     cfg = {**run_config(key_sources, depth), "expand": list(expand or []), "search": search, "decide": decide,
            "replay_searches": list(replay_searches or []),
            "extract": extract_setup.record() if extract_setup else None,
-           "replay": replay_run, "strict": strict,
+           "replay": replay_run, "strict": strict, "apply_rules": apply_rules,
            "study_away_file": str(hierarchy_file.STUDY_AWAY_FILE.name)}
     log = run_log.start(run_id, command="discover", args={"argv": argv}, qids=qids,
                         who=operator_identity(), git_commit=identity, run_config=cfg)
@@ -111,6 +111,7 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
             if saved.get("extract"):
                 extract_setup = ExtractSetup(**{**saved["extract"], "generators": tuple(saved["extract"]["generators"])})
             expand, decide, depth = saved.get("expand") or None, saved.get("decide", decide), saved.get("depth", depth)
+            apply_rules = saved.get("apply_rules", apply_rules)
             config.console.print(f"Replay uses the settings of {replay_run}: {saved}")
         elif strict:
             raise config.ReplayMiss(f"replay {replay_run}: no saved settings (replay/setup/run.json)")
@@ -138,7 +139,9 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
     deps = hierarchy_file.Deps(pages=subunits.CitedPages(log), aligner=aligner,
                                extract=xs.make_extract(extract_setup) if extract_setup else None)   # one fetch per cited URL per run
     recorder.save("setup", "run", {"extract": extract_setup.record() if extract_setup else None,
-                                   "expand": list(expand or []), "decide": decide, "depth": depth})
+                                   "expand": list(expand or []), "decide": decide, "depth": depth,
+                                   "apply_rules": apply_rules})
+    hierarchy_file.APPLY_RULES = apply_rules
     replay.wire(deps, recorder, replayer)
     replay.strict_guards(bool(replay_run and strict))
     outcome, done = "failed", []
@@ -260,6 +263,9 @@ def run_cli():
                         "register) from that run's folder; the register is never written")
     d.add_argument("--strict", action="store_true",
                    help="With --replay: stop on any input that is not in the run folder; nothing is sent")
+    d.add_argument("--apply-rules", action="store_true",
+                   help="Depth 2: apply docs/MODELING_RULES.md (modeling_rules.py): leave out offices and the "
+                        "university itself, flag open rules as 'held: rule open', rank and qualifiers per link")
     d.add_argument("--debug", action="store_true", help="Enable debug logging")
 
     u = sub.add_parser("subunits", help="Ask an AI for the sub-units of a university or school")
@@ -308,6 +314,8 @@ def run_cli():
             raise SystemExit("discover: --strict needs --replay RUN_ID. Nothing was run.")
         if args.replay and args.no_search:
             raise SystemExit("discover: --replay and --no-search do not go together. Nothing was run.")
+        if args.apply_rules and args.depth != 2:
+            raise SystemExit("discover: --apply-rules needs --depth 2. Nothing was run.")
         if args.extract and args.depth != 2:
             raise SystemExit("discover: --extract needs --depth 2. Nothing was run.")
         if args.depth == 2:
@@ -315,7 +323,7 @@ def run_cli():
             hierarchy_with_run_log(args.university_qids, sys.argv[1:], depth=2, expand=args.expand,
                                    search=not args.no_search, decide=args.decide,
                                    replay_searches=args.replay_searches, extract_setup=setup,
-                                   replay_run=args.replay, strict=args.strict)
+                                   replay_run=args.replay, strict=args.strict, apply_rules=args.apply_rules)
         else:
             discover_with_run_log(args.university_qids, sys.argv[1:])
 

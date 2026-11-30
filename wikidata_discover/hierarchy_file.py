@@ -244,18 +244,28 @@ def description(unit_type: str, parent_name: str) -> str:
     return f"{kind} of {parent_name}" if parent_name else kind
 
 
+APPLY_RULES = False   # discover --apply-rules (week 8): modeling_rules.py inside the run
+
+
 def parent_links(node: dict, parents: List[dict], snap: dict) -> List[dict]:
     """One entry per parent: does Wikidata have P749 node -> parent? Pure.
     present / missing (P361, P527, P355, or P199 alone counts as missing) / not applicable
-    (either side has no QID). Rank and qualifiers are week 7."""
+    (either side has no QID). With APPLY_RULES, rank and qualifiers come from
+    modeling_rules.PARENT_LINK_RULES (each "held: rule open" until Panos decides)."""
+    from wikidata_discover import modeling_rules as mr
+    ruled = {l["parent_id"]: l for l in mr.parent_links_for([p["key"] for p in parents])} if APPLY_RULES else {}
     out = []
     for p in parents:
         if not node.get("qid") or not p.get("qid"):
             status = "not applicable"
         else:
             status = "present" if has_p749(snap, node["qid"], p["qid"]) else "missing"
-        out.append({"parent_key": p["key"], "parent_qid": p.get("qid"), "p749": status,
-                    "rank": "normal" if len(parents) > 1 else "preferred or normal", "qualifiers": {}})
+        link = {"parent_key": p["key"], "parent_qid": p.get("qid"), "p749": status,
+                "rank": "normal" if len(parents) > 1 else "preferred or normal", "qualifiers": {}}
+        if p["key"] in ruled:
+            link.update(rank=ruled[p["key"]]["rank"], qualifiers=ruled[p["key"]]["qualifiers"],
+                        kind=ruled[p["key"]]["kind"])
+        out.append(link)
     return out
 
 
@@ -774,6 +784,10 @@ def run_university(root_qid: str, depth: int, log, store: node_register.Register
     store.load(root_qid)
     cross, cross_gen = store.load_json(node_register.CROSS_REGISTER_NAME, {"pairs": []})
     tree = build_tree(root_qid, depth, deps, expand, log)
+    rules = None
+    if APPLY_RULES:
+        from wikidata_discover import modeling_rules
+        rules = modeling_rules.apply_to_tree(tree, root_qid)
     tree["snapshot_path"] = log.save_text(f"hierarchy/{root_qid}/snapshot.json",
                                           json.dumps(tree["snapshot"], indent=1, sort_keys=True, ensure_ascii=False),
                                           "application/json")
@@ -789,6 +803,8 @@ def run_university(root_qid: str, depth: int, log, store: node_register.Register
                 "loaded_generation": gen, "saved_generation": new_gen, "loaded_copy": loaded_path,
                 "cross_register_generation": cross_gen, "cross_register_copy": cross_path}
     doc = hierarchy_document(root_qid, nodes, tree, log.run_id, log.invocation_id, reg_info)
+    if rules is not None:
+        doc["summary"]["modeling_rules"] = rules
     if deps.aligner is not None:
         doc["alignment"] = {"mode": deps.aligner.mode, "search_kinds": deps.aligner.kinds,
                             "search_requests": deps.aligner.searcher.queries,
