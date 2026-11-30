@@ -72,7 +72,7 @@ def test_out_of_scope_units_are_never_flagged_as_duplicates():
 
 
 def test_suggested_merges_need_rule_evidence_never_a_name_alone():
-    base = {"flag": sc.FLAGS["a"], "qid": "Q1", "other_qid": "Q2", "name": "School of Law", "other_name": "Law School",
+    base = {"flag": sc.FLAGS["a"], "qid": "Q1", "other_qid": "Q2", "name": "School of Law", "other_name": "The School of Law",
             "university_qid": "U", "university_label": "x", "source": "s", "suggested_canonical_qid": "Q1"}
     name_only = dict(base, evidence="same name and same parent U")
     with_site = dict(base, evidence="same name and same parent U; shared website x.edu")

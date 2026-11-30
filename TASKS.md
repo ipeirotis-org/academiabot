@@ -336,7 +336,7 @@ feed weeks 6 and 7.
 **You do yourself:** Finish `docs/MODELING_RULES.md` with Panos. Start with its open
 questions. It needs at least 5 real cases, each with the decision and the reason.
 
-- [ ] **Hand to Panos:** the rules doc and the passing tests.
+- [x] **Hand to Panos:** the rules doc and the passing tests.
 
 ### Anya, week 8 (Nov 27 to Dec 3): twelve universities
 
