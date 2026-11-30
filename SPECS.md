@@ -36,13 +36,13 @@ week of `TASKS.md` to the sections below that it builds.
 | --- | --- | --- |
 | Anya, Nov 30 to Dec 6 | Anya week 7 (rules for the three schools' departments only) and Anya week 9 (the exporter) | The exporter takes a `--school` scope (one or more school QIDs) and writes only departments under those schools. All week 9 Tests apply, plus: an export scoped to one school lists no unit outside it, in the file or in the manifest. Preview only. |
 | Anya, Dec 7 to 13 | No new code | Rerun alignment for the three schools against today's Wikidata (the week 6 command), then export from the reviewed units. |
-| Anya, Dec 14 to 17 | No new code | A person uploads under their own account. Record the batch id in `TASKS.md`; check with `docs/SPARQL_QUERIES.md`. |
+| Anya, Dec 14 to 17 | No new code | After Shuo's pre-upload check passes, a person uploads under their own account. Record the batch id in `TASKS.md`; check with `docs/SPARQL_QUERIES.md`. |
 | Shuo, Nov 30 to Dec 6 | Shuo week 7 (already built on `claude/shuo-week7`) | Merge it, then review the three schools' departments with its `review` command. |
-| Shuo, Dec 7 to 13 | `review_protocol.json` and `docs/REVIEW_PROTOCOL.md` | The protocol file is the one the week 9 exporter reads (see Anya week 9). Scoring Maria's 20 items needs no new code. |
-| Shuo, Dec 14 to 17 | No new code | |
+| Shuo, Dec 7 to 13 | `review_protocol.json`, `docs/REVIEW_PROTOCOL.md`, and Shuo week 10 (the pre-upload check) | The protocol file is the one the week 9 exporter reads (see Anya week 9). The pre-upload check is scoped to the export file it is given, so "the chosen university" in week 10 reads as the three schools; the week 9 pooled estimate does not exist yet, so none is recorded with the batch. All week 10 Tests apply. |
+| Shuo, Dec 14 to 17 | No new code | Run the pre-upload check on the file to be uploaded; the upload goes ahead only if it passes. Scoring Maria's 20 items needs no new code. |
 
-Moved to January: Anya week 8 (twelve universities), Anya week 10 (page first), Shuo weeks 8
-and 9 (Prolific), and Shuo week 10 (pre-upload check). Their specifications stay below
+Moved to January: Anya week 8 (twelve universities), Anya week 10 (page first), and Shuo weeks 8
+and 9 (Prolific). Their specifications stay below
 unchanged, for when they come back.
 
 
@@ -491,7 +491,7 @@ true. Workers are scored against "supported" only, because the page is all they 
 verdicts given without the verifier's answer enter the S2 estimate, because otherwise the
 verifier's errors come back as human agreement.
 
-### Shuo, week 10 (moved to January)
+### Shuo, week 10 (now Dec 7 to 13, scoped to the three schools)
 
 **Pre-upload check.** A command that reads an export file and its manifest, and checks them
 against the hierarchy file, the `reviews` table, `review_protocol.json` (refusing to run if

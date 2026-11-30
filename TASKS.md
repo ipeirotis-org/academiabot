@@ -60,7 +60,7 @@ file.
 
 ### Dec 14 to 17
 
-- [ ] Upload under your own Wikidata account, with Shuo and Panos. Record the batch id
+- [ ] Once Shuo's pre-upload check passes, upload under your own Wikidata account, with Shuo and Panos. Record the batch id
   here, and confirm with a SPARQL query.
 - [ ] Ask the agent to write a one-page status summary in `docs/`: what works, the numbers,
   what comes next.
@@ -83,10 +83,14 @@ file.
   you both accept go to the export.
 - [ ] Write `docs/REVIEW_PROTOCOL.md`: half a page on who reviews and what counts as
   accepted.
-- [ ] Score Maria's 20 items against your labels.
+- [ ] Have the agent write the pre-upload check: it rebuilds the export and refuses the
+  file if anything differs or any statement lacks an accept on its current version. Done
+  when it refuses a file you edited by hand.
 
 ### Dec 14 to 17
 
+- [ ] Run the pre-upload check on Anya's file. Upload only if it passes.
+- [ ] Score Maria's 20 items against your labels.
 - [ ] Upload with Anya and Panos. Watch the uploaded items for a week, and if an editor
   changes one, find out why.
 - [ ] Ask the agent to write a one-page status summary in `docs/`.
