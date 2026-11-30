@@ -1,0 +1,99 @@
+"""Read-only structure check and duplicate mapping (extra work beyond week 7)."""
+from wikidata_discover import duplicate_mapping as dm
+from wikidata_discover import structure_check as sc
+
+
+def unit(qid, label, parents=("U",), p31=(), site=None, ror=None):
+    return {"qid": qid, "label": label, "parents": [{"parent": p, "prop": "P749"} for p in parents],
+            "P31": [{"label": l, "qid": "Q0"} for l in p31],
+            "P856": [{"value": site}] if site else [], "P6782": [{"value": ror}] if ror else []}
+
+
+def snap(*units):
+    return {"university_qid": "U", "university_label": "Example University",
+            "units": {u["qid"]: u for u in units}}
+
+
+def flags_of(rows, code):
+    return [r for r in rows if r["flag"] == sc.FLAGS[code]]
+
+
+def test_a_same_name_and_parent_or_shared_id_is_a_duplicate_flag_with_canonical():
+    s = snap(unit("Q1", "Example University College of Law"), unit("Q2", "College of Law"),
+             unit("Q3", "School of Art", ror="0abc"), unit("Q4", "Art School", parents=("X",), ror="0abc"))
+    pairs = {(a, b) for a, b, _ in sc.duplicate_pairs(s, {})}
+    assert pairs == {("Q1", "Q2"), ("Q3", "Q4")}
+    isni = sc.duplicate_pairs(snap(unit("Q5", "A"), unit("Q6", "B", parents=("X",))),
+                              {"Q5": {"isni": ["1"]}, "Q6": {"isni": ["1"]}})
+    assert isni[0][2] == ["shared ISNI 1"]
+
+
+def test_b_unit_with_the_university_name():
+    rows = sc.check_snapshot(snap(unit("Q7", "Example University")), {}, {})
+    assert len(flags_of(rows, "b")) == 1
+
+
+def test_c_candidate_with_no_label_and_no_p31():
+    labels = [{"item_id": "A1-1", "unit_name": "School of X", "university": "U", "university_qid": "U"}]
+    details = {"Q9": {"label": "", "p31": [], "p31_labels": []}, "Q8": {"label": "x", "p31": ["Q1"], "p31_labels": []}}
+    rows = sc.check_a1(labels, details, {"A1-1": ["Q8", "Q9"]}, {})
+    assert [r["qid"] for r in flags_of(rows, "c")] == ["Q9"]
+
+
+def test_d_type_that_contradicts_the_name():
+    rows = sc.check_snapshot(snap(unit("Q10", "College of Sciences", p31=["faculty"])), {}, {})
+    assert len(flags_of(rows, "d")) == 1
+
+
+def test_e_department_attached_to_the_university_and_not_a_school():
+    rows = sc.check_snapshot(snap(unit("Q11", "Department of History"), unit("Q12", "School of Music"),
+                                  unit("Q13", "Department of Art", parents=("Q12",))), {}, {})
+    assert [r["qid"] for r in flags_of(rows, "e")] == ["Q11"]
+
+
+def test_f_one_unit_under_several_parents_in_our_tree():
+    nodes = [{"node_id": "n1", "qid": "Q594306", "parent_ids": ["a"], "flags": []},
+             {"node_id": "n2", "qid": None, "parent_ids": ["b"],
+              "flags": ["same QID Q594306 as another unit of this tree; QID removed until a person decides"]},
+             {"node_id": "n3", "qid": "Q5", "parent_ids": ["a"], "flags": []}]
+    out = sc.several_parents_nodes(nodes)
+    assert [(q, [n["node_id"] for n in ns]) for q, ns in out] == [("Q594306", ["n1", "n2"])]
+
+
+def test_g_similar_names_with_different_types():
+    pairs = sc.similar_other_type([("Q1", "Constantin College"), ("Q2", "Constantin Campus"),
+                                   ("Q3", "Department of Biology")])
+    assert [(a, b) for a, b, _, _ in pairs] == [("Q1", "Q2")]
+
+
+def test_out_of_scope_units_are_never_flagged_as_duplicates():
+    s = snap(unit("Q1", "Rome Campus Library", site="lib.x.edu"), unit("Q2", "Main Campus Library", site="lib.x.edu"))
+    assert sc.duplicate_pairs(s, {}) == []
+
+
+def test_suggested_merges_need_rule_evidence_never_a_name_alone():
+    base = {"flag": sc.FLAGS["a"], "qid": "Q1", "other_qid": "Q2", "name": "a", "other_name": "b",
+            "university_qid": "U", "university_label": "x", "source": "s", "suggested_canonical_qid": "Q1"}
+    name_only = dict(base, evidence="same name and same parent U")
+    with_site = dict(base, evidence="same name and same parent U; shared website x.edu")
+    with_id = dict(base, qid="Q3", other_qid="Q4", suggested_canonical_qid="Q4", evidence="shared ISNI 1")
+    merges = dm.suggested_merges([name_only, with_site, with_id])
+    assert [(m["merge_from"], m["merge_to"]) for m in merges] == [("Q2", "Q1"), ("Q3", "Q4")]
+
+
+def test_node_map_points_both_qids_to_one_node_and_keeps_the_other_as_duplicate():
+    canon = dm.canonical_map([{"merge_from": "Q101024194", "merge_to": "Q7863741"}])
+    rows = dm.node_map([{"node_id": "n1", "name": "College of Medicine", "qid": "Q101024194", "flags": []}],
+                       canon, "test")
+    assert rows[0]["original_qid"] == "Q101024194" and rows[0]["canonical_qid"] == "Q7863741"
+    rows = dm.node_map([{"node_id": "n1", "name": "College of Medicine", "qid": "Q7863741", "flags": []}],
+                       canon, "test")
+    assert rows[0]["canonical_qid"] == "Q7863741" and rows[0]["wikidata_duplicates"] == "Q101024194"
+
+
+def test_spot_check_draws_10_of_d_and_10_of_e_with_a_fixed_seed():
+    rows = [{"flag": sc.FLAGS[c], "qid": f"Q{i}", "source": "snapshot-us-tier1"} for c in ("d", "e") for i in range(30)]
+    a, b = sc.spot_check(rows), sc.spot_check(rows)
+    assert len(a) == 20 and [r["qid"] for r in a] == [r["qid"] for r in b]
+    assert all(r["seed"] == sc.SPOT_SEED for r in a)
+    assert {r["status"] for r in sc.counts(rows) if r["flag"] in (sc.FLAGS["d"], sc.FLAGS["e"])} == {"candidates for review"}
