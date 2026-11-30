@@ -584,6 +584,20 @@ and 6 correct. It must sort all 10 as you did.
 
 ### Shuo, week 6 (Nov 20 to 26, Thanksgiving): the LLM verifier
 
+**Status on 2026-11-27.** Built on branch `claude/shuo-week6` (on top of `claude/shuo-week5`).
+Verifier run `verifier-20261127T064418Z-3ca4f0` (gpt-4o, and MiniCheck): it agrees with your
+100 labels on 97 (all pairs) and on 49 of the 52 pages it read. MiniCheck agrees on 87 of 100
+and on 39 of 52. Check 3 passed: a 600,000-character page with the sentence near the end
+gave supported (run `verifier-20261127T064840Z-e5cd57`). The school judge test on the
+search-on lists is run `judge-20261127T064809Z-b49180` (216 calls, all answered). Results are
+in the project files, `week6-verifier/`. Check 2 passed on 2026-11-27: all 10 quotes are on
+the page. 3 join pieces with " ... ", and 4 are only the unit's name. Your accuracy bar: two-way
+94 of 100 or more, and at most 1 of 25 "not supported" pairs called supported. The verifier
+passes (97, 1); MiniCheck does not (87). Your department setup (2026-11-27): one provider, Anthropic,
+with search on and no judge. Its 3 sample lists merged scored precision 1.00, recall 0.95 on
+the 6 schools (one list alone: 0.98, 0.92 on average). Every judge lowered recall. Details:
+`week6-verifier/shuo_decisions.md`.
+
 **Goal.** An LLM reads the saved page and says whether it supports the claim.
 
 **Ask the agent to build:**
