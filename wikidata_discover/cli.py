@@ -199,7 +199,6 @@ def subunits_with_run_log(qids, argv, fetch_pages: bool = True, no_item=None) ->
                 log.flush()
         outcome = "ok"
     finally:
-        replay.strict_guards(False)
         status = log.finish(outcome, {"done": done})
         config.console.print(f"[dim]{run_log.describe(status)}[/dim]")
 
