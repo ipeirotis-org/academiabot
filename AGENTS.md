@@ -150,7 +150,11 @@ whose parent is not a school in the answer key is left out of every score
 only some schools, and other schools have departments with the same names (Economics).
 QIDs only break a tie between equally good matches. An empty list scores 0 recall and F1. Shuo's ground truth for
 Stern, Courant and Steinhardt is `wikidata_discover/eval/dept_ground_truth.csv` (24 rows, 2026-10-16);
-`tests/fixtures/dept_truth_sample.csv` is a copy, and a test fails if the two differ.
+`tests/fixtures/dept_truth_sample.csv` is a copy of those 24 rows, and a test fails if they differ.
+Week 4 (2026-11-17) added 15 rows checked by Shuo for 3 schools outside NYU: UT Austin's Cockrell
+School of Engineering (7), Howard's College of Engineering and Architecture (5), and Winthrop's
+College of Business and Technology (3; its Wikidata item Q101028456 has the old name "College of
+Business Administration"). Their school QIDs are in `eval/dept_schools.csv`.
 Tests: `tests/test_dept_scorer.py`.
 
 ## Agreement runs (Shuo, week 3)
@@ -176,12 +180,16 @@ school in `eval/small_ground_truth_sources.csv`), 3 samples each (`--samples`). 
   matches, visited in a fixed order (provider, sample, position), so the same answers give the
   same groups. Each group gets one `checks` row: kind `agreement`, result `pass` when 2 or more
   providers named it (else `fail`), score = runs that named it / runs that answered, the first
-  member's `candidate_id`, and every member's id in `detail`.
+  member's `candidate_id`, and every member's id in `detail`. Its `llm_call_ids` hold the call of every
+  answered run, also the runs that did not name the school, because the score counts them (since
+  2026-11-17, review of pull request 25; the 299 rows of the final week 3 run list only the naming calls).
 - Scoring: groups match true schools one to one (maximum matching). A second group that matches
   an already matched school is a `duplicate` and counts as wrong, as a repeated name does in
   week 2. Other wrong groups are `non_academic` (library, office, hospital, admissions, ... in
   the name or the LLM's unit_type), `campus`, or `invented` (everything else; "not in the ground
-  truth", which a person must confirm).
+  truth", which a person must confirm). Each row of `precision_by_agreement.csv` matches its own subset of
+  groups to the true schools again (`matched_count`), so a duplicate kept without its first group
+  counts as correct (2026-11-17, review of pull request 25: the 1-provider precision rose from 0.12 to 0.14).
 - S1: Chapman for each pair of providers, M_t (independent lists: solve
   prod(1 - n_j/N) = 1 - r/N) for all providers together and for the samples of one provider.
   Each counted two ways: `all` (every group) and `matched` (only groups that match a true
@@ -189,7 +197,9 @@ school in `eval/small_ground_truth_sources.csv`), 3 samples each (`--samples`). 
 - `--no-run-log` writes the report only, with no run log rows. Use it to rescore cached
   answers, so BigQuery does not get a second copy of the same candidates and checks. It makes
   no LLM calls: a sample with no cache file is not asked, and its row in `cache_files.csv` has
-  `missing_from_cache` true (review of pull request 24). It loads no keys and keeps every
+  `missing_from_cache` true (review of pull request 24). A cache file that does not hold a valid answer
+  (cut off, not JSON) also counts as missing, and a valid empty answer (`[]`) counts as answered
+  (review of pull request 25). It loads no keys and keeps every
   requested provider, because the cache is read before any key is needed. A run with the run log uploads the
   dirty-worktree patch with `attach_source_patch()`, as `discover` does.
 - `--compare DIR_A DIR_B` checks that two runs gave identical report files (`ids.csv` and
@@ -217,6 +227,75 @@ school in `eval/small_ground_truth_sources.csv`), 3 samples each (`--samples`). 
   the local fallback.
 
 Tests: `tests/test_agreement.py`.
+
+## Judge runs (Shuo, week 4)
+
+`python -m wikidata_discover.eval.judge` tests the LLM judge on the week 3 merged school lists.
+Report: `results/judge/<run_id>/` (not in git).
+
+- The merged list of a university is every week 3 group (`agreement.collect` with
+  `cache_only=True`, then `analyze_all`), one name per group (the group label). It needs the
+  162 week 3 extraction answers in `results/cache`; without them it stops, because the list
+  would differ. On 2026-11-16 the cache was rebuilt from the raw responses in the bucket
+  (`llm_calls.response_path`, parsed with the same code); a cache-only replay of week 3 gave
+  identical report files. A copy is in the project files (`week4-judge/week3_cache_restored`).
+- Each judge (OpenAI, Anthropic, Gemini) runs 4 times: order A (names sorted A to Z, case
+  ignored) samples 1 and 2, and order B (A reversed) samples 1 and 2.
+  `LLMHelper.judge_sampled()` uses the `judge_union` prompt; its cache key
+  (`judge_cache_key`) holds provider, model, prompt hash, university, the hash of the list in
+  its order, the sample, and the output budget (2048). A list that reads the same in reverse (one
+  name) also has the order in its key, so orders A and B stay separate calls; no other key changed. Gemini runs with thinking off (also in
+  the key). A bad answer is retried once and never cached; no valid answer gives None (the
+  run counts as not answered, and its verdicts are blank). `judge_union` itself is unchanged.
+- Returned names are mapped back to the list (`map_kept`): exact, then case and punctuation
+  ignored, then a name variant (`university_matcher`). A returned name that fits nothing is in
+  `judge_runs.csv` (`unmapped`).
+- With the run log, each verdict is a `checks` row: kind `judge`, result pass (kept), fail
+  (dropped), or unclear (no answer), on the `candidate_id` of the week 3 agreement check of the
+  same group (`week3_agreement_checks()`, run `agreement-20261109T204358Z-32c21a`; group ids
+  are stable; the lookup runs inside the run log block, so a failed lookup still writes the runs
+  row), with the judge call in `llm_call_ids` and judge, order, sample, and position in
+  `detail`.
+- Tables: `flip_rates.csv` (same order: A1-A2 and B1-B2; cross order: the 4 A-B pairs; order
+  effect = cross minus same), `self_preference.csv` (keep rate of schools the judge's own
+  provider named against the others', per correctness; scope `one_provider` uses only
+  one-provider schools, so agreement does not mix in), `precision_recall.csv` (no filter,
+  agreement 2+ and 3, each judge per run, mean, and majority 3 of 4). Recall counts the true schools of every
+  requested university or school in its set, also one that gave no list (review of pull request 25).
+  The kept schools are matched to the true schools again for each filter and run (`matched_count`,
+  on each group's `truth_options`), so a kept duplicate counts when its school's first group was dropped.
+- `--hand-list FILE` (check 1): a CSV `university_qid,name,fake`; fake is `yes` (planted),
+  `wrong` (a known wrong school, such as a wrong week 3 group), or `no`. Each judge runs 4 times
+  on it; a fake or wrong school must be dropped. `hand_list_summary.csv` gives fakes removed,
+  known wrong removed, and real kept. Shuo's check 1 (2026-11-17): Caltech's 7 week 3 groups
+  (6 real, JPL wrong) plus 3 fakes. Every judge removed every fake in every run; Gemini kept JPL
+  in both order B runs.
+- `--departments`: the same test on departments. The lists come from
+  `subunits <QID> --provider P --sample N` (new `--sample`, `llm_helpers.SUBUNIT_SAMPLE`: the
+  sample is in the request and so in the cache key; without it the key is unchanged; the CSV
+  files get `_s<N>`). Schools and their QIDs are in `eval/dept_schools.csv`, which must have a
+  row for every school whose departments are scored. Each list is scored with
+  `dept_scorer.score` (`departments/list_scores.csv`), the lists are merged with
+  `dept_names_match`, and the merged list is judged with `DEPT_JUDGE_PROMPT_TEMPLATE`.
+  Department verdicts write no `checks` rows: the subunits CSV files carry no candidate ids.
+- A school with no Wikidata item has `school_qid` "none" in `dept_schools.csv`. Its lists come
+  from `subunits --no-item NAME WEBSITE PARENT_QID` (`subunits.no_item_unit`: name and website
+  as given, parent from Wikidata, qid None, so the cache key holds the name and website). Its
+  files are named `noitem-<parent QID>-<name>` (`subunits.unit_stem`), and its candidates rows have an empty
+  parent_qid. First use: Point Park's Conservatory of Performing Arts (2026-11-17). Since 2026-11-27
+  (review of pull request 28) the parent QID is in the name, so two schools with the same name at two
+  universities never share a file. The judge finds a `dept_schools.csv` row's files by its `parent_qid`
+  column, else `university_qid`, and reads an older `noitem-<name>` file when no new file exists.
+- `--no-run-log` makes no LLM calls and rescores from the cache. A judge cache file without a valid
+  `keep` list counts as not answered and is never sent to the provider. `--compare DIR_A DIR_B`
+  compares the report files, including `departments/`.
+- In a Claude Code cloud session the page fetcher cannot resolve host names (no direct DNS),
+  so a `subunits` run there records every cited page as `refused` ("the host name does not
+  resolve"). Use `--no-fetch` there when pages are not needed.
+- `google-genai` is pinned below 3: version 3 calls API v1 by default, which refuses
+  `thinking_budget=0` ("Thinking is not enabled for api version v1").
+
+Tests: `tests/test_judge.py`.
 
 ## LLM integration details
 

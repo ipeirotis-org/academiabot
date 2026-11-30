@@ -88,6 +88,20 @@ def test_checks_rows_follow_the_schema(tmp_path):
     assert set(row) == {n for n, _, _ in run_log.SCHEMAS["checks"]}
 
 
+def test_an_agreement_check_lists_every_answered_call_of_its_score(tmp_path):
+    # Named in 1 of 3 answered runs: the check holds all 3 calls, not the failed run.
+    log = run_log.RunLog("r", "i", enabled=False, results_dir=tmp_path)
+    cid = log.add_candidate(name="School of Law", status="unaligned", provider="openai")
+    props = [{"candidate_id": cid, "llm_call_id": "c1"}]
+    groups = [{"member_index": [0], "n_providers": 1, "score": 0.3333, "university_qid": "Q1", "group_id": "Q1-g01",
+               "name": "School of Law", "variants": ["School of Law"], "providers": ["openai"],
+               "runs": ["openai#1"], "n_runs": 1}]
+    runs = [{"answered": True, "llm_call_id": "c1"}, {"answered": True, "llm_call_id": "c2"},
+            {"answered": True, "llm_call_id": "c3"}, {"answered": False, "llm_call_id": "c4"}]
+    ag.write_checks(log, groups, props, runs)
+    assert log.pending["checks"][0]["llm_call_ids"] == ["c1", "c2", "c3"]
+
+
 @pytest.mark.parametrize("kw", [
     {"kind": "vote", "result": "pass", "candidate_id": "c"},
     {"kind": "agreement", "result": "maybe", "candidate_id": "c"},
@@ -197,6 +211,19 @@ def test_precision_by_agreement_level():
     assert get("providers_at_least", 2)["precision"] == 0.75
     assert get("runs_exactly", 5)["precision"] == ""                     # no school at that level
     assert get("runs_exactly", 9)["schools"] == 1
+
+
+def test_precision_by_agreement_matches_each_subset_again():
+    # The 1-provider group named the school in more runs and took the match; the
+    # 2-provider group is its duplicate. At "at least 2 providers" the duplicate is kept alone.
+    groups = [{"university_qid": "Q1", "university_set": "eval", "n_providers": 1, "n_runs": 3, "status": "correct",
+               "truth_name": "Law", "truth_options": ["Law"]},
+              {"university_qid": "Q1", "university_set": "eval", "n_providers": 2, "n_runs": 2, "status": "wrong",
+               "truth_name": "Law", "truth_options": ["Law"]}]
+    rows = ag.precision_by_agreement(groups, 3, 3)
+    get = lambda level, k: next(r for r in rows if r["university_set"] == "all" and r["level"] == level and r["k"] == k)
+    assert get("providers_at_least", 2)["precision"] == 1.0
+    assert (get("providers_at_least", 1)["correct"], get("providers_at_least", 1)["wrong"]) == (1, 1)
 
 
 def test_cross_provider_error_rates():
@@ -515,6 +542,28 @@ def test_run_uploads_the_dirty_source_patch(monkeypatch, tmp_path):
                               review_seed=2026)
     ag.run(args)
     assert attached == [(tmp_path / "out", "abc1234-dirty-ff")]
+
+
+def test_a_valid_empty_answer_counts_as_answered_and_a_broken_cache_file_as_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(lh, "_CACHE_DIR", tmp_path)
+    asked = []
+
+    def fake_extractor(provider):
+        def extract(label, website, sample):
+            asked.append(sample)
+            return lh._load_cache(lh.extract_cache_key(provider, label, website, sample)) or []
+        return extract
+    monkeypatch.setattr(ag, "extractor", fake_extractor)
+    key = lambda s: lh.extract_cache_key("openai", "U", "https://u.edu", s)
+    (tmp_path / f"{key(1)}.json").write_text('[{"name": "School of Law"}]')
+    (tmp_path / f"{key(2)}.json").write_text("[]")                 # a valid answer naming nothing
+    (tmp_path / f"{key(3)}.json").write_text('[{"name": "Scho')     # cut off: not an answer
+    props, runs = ag.collect("Q1", "U", "https://u.edu", ["openai"], 3, cache_only=True)
+    assert asked == [1, 2]                                          # the broken file is never asked
+    assert [r["answered"] for r in runs] == [True, True, False]
+    assert [r["missing_from_cache"] for r in runs] == [False, False, True]
+    groups = ag.analyze_university("Q1", props, [], [(r["provider"], r["sample"]) for r in runs if r["answered"]])
+    assert groups[0]["score"] == 0.5                                # 1 of the 2 answered runs
 
 
 def test_a_cache_only_rescore_needs_no_keys_and_keeps_every_provider(monkeypatch, tmp_path):

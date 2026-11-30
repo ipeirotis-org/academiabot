@@ -225,12 +225,15 @@ def mt_estimate(captures: Sequence[set]) -> Optional[float]:
 # ─────────────────────────  ANALYSIS  ─────────────────────────
 
 def analyze_university(qid: str, proposals: List[dict], truth: Sequence[str],
-                       answered_runs: Sequence[Tuple[str, int]], university: str = "") -> List[dict]:
+                       answered_runs: Sequence[Tuple[str, int]], university: str = "",
+                       match: Optional[Callable[[str, str], bool]] = None) -> List[dict]:
     """Group the proposals of one university and score each group. Returns one dict
     per group, in a fixed order (first seen first). `answered_runs` lists the
     (provider, sample) pairs that returned an answer, the denominator of the score.
-    `university` is its name, which is ignored inside school names when they are compared."""
-    match = university_matcher(university)
+    `university` is its name, which is ignored inside school names when they are compared.
+    `match` replaces that name comparison (the department judge of week 4 compares
+    department names)."""
+    match = match or university_matcher(university)
     idx_groups = group_names(proposals, match)
     names = [[proposals[i]["name"] for i in g] for g in idx_groups]
     matched, duplicates = match_groups_to_truth(names, truth, match)
@@ -258,8 +261,41 @@ def analyze_university(qid: str, proposals: List[dict], truth: Sequence[str],
             "runs": [run_label(p, s) for p, s in runs], "n_runs": len(runs),
             "score": round(len(runs) / total_runs, 4), "status": status,
             "truth_name": truth_name, "wrong_kind": kind, "member_index": list(g),
+            # every true school this group can match, so a subset can be matched again (week 4)
+            "truth_options": [t for t in truth if any(match(n, t) for n in names[gi])],
         })
     return out
+
+
+def matched_count(kept: List[dict]) -> int:
+    """How many true schools the kept groups cover: a maximum one-to-one matching of
+    the kept groups to true schools, per university. It is computed again for each
+    kept subset, so a judge that drops the correct group and keeps its duplicate
+    still covers the school once. A group's options are `truth_options`; without
+    them, a correct group counts as its own school. Pure."""
+    total = 0
+    by_u: Dict[str, List[dict]] = {}
+    for g in kept:
+        by_u.setdefault(g.get("university_qid", ""), []).append(g)
+    for gs in by_u.values():
+        edges = []
+        for i, g in enumerate(gs):
+            opts = g.get("truth_options")
+            if opts is None:
+                opts = [g.get("truth_name") or ("group", i)] if g["status"] == "correct" else []
+            edges.append(list(opts))
+        owner: Dict[str, int] = {}
+
+        def augment(i: int, seen: set) -> bool:
+            for t in edges[i]:
+                if t not in seen:
+                    seen.add(t)
+                    if t not in owner or augment(owner[t], seen):
+                        owner[t] = i
+                        return True
+            return False
+        total += sum(1 for i in range(len(edges)) if augment(i, set()))
+    return total
 
 
 def precision_by_agreement(groups: List[dict], n_providers: int, n_samples: int) -> List[dict]:
@@ -271,7 +307,7 @@ def precision_by_agreement(groups: List[dict], n_providers: int, n_samples: int)
 
         def row(level, k, sel):
             n = len(sel)
-            c = sum(1 for g in sel if g["status"] == "correct")
+            c = matched_count(sel)      # matched again within the subset (review of pull request 25)
             return {"university_set": uset, "level": level, "k": k, "schools": n, "correct": c,
                     "wrong": n - c, "precision": round(c / n, 4) if n else ""}
         for k in range(1, n_providers + 1):
@@ -462,15 +498,18 @@ def collect(qid: str, label: str, website: str, providers: Sequence[str], sample
             log=None, cache_only: bool = False) -> Tuple[List[dict], List[dict]]:
     """Ask each provider for each sample. Returns (proposals, run rows). Each named
     school becomes a candidates row (status unaligned) when a run log is active.
-    With cache_only, a sample with no cache file is not asked: its run row says
-    missing_from_cache, so a rescore never spends credit or makes an unlogged call."""
+    With cache_only, a sample with no valid cache file is not asked: its run row says
+    missing_from_cache, so a rescore never spends credit or makes an unlogged call.
+    A run is answered when it named a school or gave a valid empty answer."""
     from wikidata_discover import llm_helpers
     proposals, runs = [], []
     for p in providers:
         for s in range(1, samples + 1):
             key = llm_helpers.extract_cache_key(p, label, website, s)
             cache_file = llm_helpers._CACHE_DIR / f"{key}.json"
-            missing = cache_only and not cache_file.exists()
+            # cache_only: a file that does not hold a valid answer counts as missing,
+            # because the extractor would treat it as a miss and call the provider
+            missing = cache_only and not isinstance(llm_helpers._load_cache(key), list)
             units = [] if missing else (extractor(p)(label, website, sample=s) or [])
             call_id = llm_helpers.last_extraction_call_id
             names = 0
@@ -491,19 +530,25 @@ def collect(qid: str, label: str, website: str, providers: Sequence[str], sample
                 names += 1
             runs.append({"university_qid": qid, "provider": p, "sample": s, "cache_key": key,
                          "cache_file": str(cache_file), "cache_file_exists": cache_file.exists(),
-                         "missing_from_cache": missing, "schools": names, "answered": names > 0})
+                         "missing_from_cache": missing, "schools": names,
+                         # a valid empty answer ({"units": []}) is cached and is an answer too
+                         "answered": names > 0 or (not missing and llm_helpers._load_cache(key) == []),
+                         "llm_call_id": call_id})
     return proposals, runs
 
 
-def write_checks(log, groups: List[dict], proposals: List[dict]) -> None:
+def write_checks(log, groups: List[dict], proposals: List[dict], runs: Sequence[dict] = ()) -> None:
     """One agreement check per group. It passes when 2 or more providers named the
-    school. It names the group's first candidates row; detail lists all of them."""
+    school. It names the group's first candidates row; detail lists all of them.
+    llm_call_ids holds the call of every answered run in `runs`, also the runs that
+    did not name the school, because the score's denominator counts them."""
+    answered_calls = {r.get("llm_call_id") for r in runs if r.get("answered") and r.get("llm_call_id")}
     for g in groups:
         members = [proposals[i] for i in g["member_index"]]
         cands = [m["candidate_id"] for m in members if m["candidate_id"]]
         if not cands:
             continue
-        calls = sorted({m["llm_call_id"] for m in members if m["llm_call_id"]})
+        calls = sorted({m["llm_call_id"] for m in members if m["llm_call_id"]} | answered_calls)
         log.add_check(kind="agreement", result="pass" if g["n_providers"] >= 2 else "fail",
                       candidate_id=cands[0], score=g["score"], llm_call_ids=calls,
                       detail={"university_qid": g["university_qid"], "group_id": g["group_id"],
@@ -647,7 +692,7 @@ def run(args) -> Path:
                 groups = analyze_university(u["qid"], props, u["schools"], answered, u["name"])
                 for g in groups:
                     g["university_set"] = u["set"]
-                write_checks(log, groups, props)
+                write_checks(log, groups, props, runs)
                 log.flush()
             failed = [run_label(r["provider"], r["sample"]) for r in runs if not r["answered"]]
             uncached = [run_label(r["provider"], r["sample"]) for r in runs if r["missing_from_cache"]]
