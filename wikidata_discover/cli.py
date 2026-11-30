@@ -77,8 +77,11 @@ def discover_with_run_log(qids, argv) -> None:
 
 
 def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool = True,
-                           decide: str = "choose", replay_searches=None, extract_setup=None) -> None:
-    """discover --depth 2: one hierarchy file per university (week 5), with the run log."""
+                           decide: str = "choose", replay_searches=None, extract_setup=None,
+                           replay_run=None, strict: bool = False) -> None:
+    """discover --depth 2: one hierarchy file per university (week 5), with the run log.
+    Every input from the network is recorded in the run folder (week 8). With replay_run,
+    the inputs come from that run's folder (see replay.py); strict stops on any miss."""
     from google.cloud import storage
     from wikidata_discover import hierarchy_file, node_register, subunits
     from wikidata_discover.batch import operator_identity, source_identity, RESULTS_DIR
@@ -91,12 +94,32 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
     cfg = {**run_config(key_sources, depth), "expand": list(expand or []), "search": search, "decide": decide,
            "replay_searches": list(replay_searches or []),
            "extract": extract_setup.record() if extract_setup else None,
+           "replay": replay_run, "strict": strict,
            "study_away_file": str(hierarchy_file.STUDY_AWAY_FILE.name)}
     log = run_log.start(run_id, command="discover", args={"argv": argv}, qids=qids,
                         who=operator_identity(), git_commit=identity, run_config=cfg)
     log.attach_source_patch(run_dir, identity)
-    store = node_register.RegisterStore(storage.Client(project=config.GCP_PROJECT).bucket(config.RUNLOG_BUCKET),
-                                        RESULTS_DIR / "hierarchy")
+    from wikidata_discover import llm_helpers, replay
+    bucket = storage.Client(project=config.GCP_PROJECT).bucket(config.RUNLOG_BUCKET)
+    store = node_register.RegisterStore(bucket, RESULTS_DIR / "hierarchy")
+    recorder, replayer, out_dir = replay.Recorder(log), None, None
+    if replay_run:
+        replayer = replay.Replayer(replay.RunFolder(replay_run, bucket), strict=strict)
+        saved = replayer.load("setup", "run")
+        if saved:      # the old run's settings, so every cache key and search is the same
+            from wikidata_discover.extract_setup import ExtractSetup
+            if saved.get("extract"):
+                extract_setup = ExtractSetup(**{**saved["extract"], "generators": tuple(saved["extract"]["generators"])})
+            expand, decide, depth = saved.get("expand") or None, saved.get("decide", decide), saved.get("depth", depth)
+            config.console.print(f"Replay uses the settings of {replay_run}: {saved}")
+        elif strict:
+            raise config.ReplayMiss(f"replay {replay_run}: no saved settings (replay/setup/run.json)")
+        store = replayer.register_copy(qids[0] if qids else "")      # read only, never written
+        out_dir = run_dir / "hierarchy"                              # results/hierarchy is not touched
+        llm_helpers._CACHE_DIR = run_dir / "replay_cache"            # results/cache is not touched
+        n = replayer.restore_cache(llm_helpers._CACHE_DIR)
+        replay_searches = list(replay_searches or [])
+        config.console.print(f"Replaying run {replay_run}: {n} cache files" + (" (strict)" if strict else ""))
     aligner = None
     if search:            # week 6: every search, then an LLM decision
         from wikidata_discover import alignment, snapshot
@@ -105,6 +128,8 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
         preloaded = {}
         for old in replay_searches or []:
             preloaded.update(alignment.load_saved_responses(log._get_bucket(), old))
+        if replayer is not None:
+            preloaded.update(replayer.searches())
         if replay_searches:
             config.console.print(f"Replaying {len(preloaded)} saved search answers from {replay_searches}")
         aligner = hierarchy_file.SearchAligner(alignment.Searcher(log=log, preloaded=preloaded), decide,
@@ -112,11 +137,22 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
     from wikidata_discover import extract_setup as xs
     deps = hierarchy_file.Deps(pages=subunits.CitedPages(log), aligner=aligner,
                                extract=xs.make_extract(extract_setup) if extract_setup else None)   # one fetch per cited URL per run
+    recorder.save("setup", "run", {"extract": extract_setup.record() if extract_setup else None,
+                                   "expand": list(expand or []), "decide": decide, "depth": depth})
+    replay.wire(deps, recorder, replayer)
+    replay.strict_guards(bool(replay_run and strict))
     outcome, done = "failed", []
     try:
         for qid in qids:
             try:
-                s = hierarchy_file.run_university(qid, depth, log, store, deps, expand=expand)
+                llm_helpers.cache_paths_touched.clear()
+                if replayer is not None:
+                    store = replayer.register_copy(qid)
+                s = hierarchy_file.run_university(qid, depth, log, store, deps, expand=expand, out_dir=out_dir)
+                s["recorded_inputs"], s["cache_files_uploaded"] = recorder.saved, recorder.upload_cache()
+                if replayer is not None:
+                    s["replay"] = {"run": replay_run, "hits": replayer.hits, "misses": len(replayer.misses),
+                                   "register_writes_refused": store.writes_refused}
                 done.append({k: v for k, v in s.items() if k != "lookups"})
                 config.console.print(
                     f"{qid} {s['label']}: {s['nodes']} nodes {s['by_level']}, alignment {s['by_alignment']}, "
@@ -126,6 +162,7 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
                 log.flush()
         outcome = "ok"
     finally:
+        replay.strict_guards(False)
         status = log.finish(outcome, {"done": done})
         config.console.print(f"[dim]{run_log.describe(status)}[/dim]")
 
@@ -162,6 +199,7 @@ def subunits_with_run_log(qids, argv, fetch_pages: bool = True, no_item=None) ->
                 log.flush()
         outcome = "ok"
     finally:
+        replay.strict_guards(False)
         status = log.finish(outcome, {"done": done})
         config.console.print(f"[dim]{run_log.describe(status)}[/dim]")
 
@@ -218,6 +256,11 @@ def run_cli():
     d.add_argument("--generators", nargs=2, choices=config.PROVIDERS, default=("openai", "anthropic"),
                    help="--extract judge: the two generators")
     d.add_argument("--judge", choices=config.PROVIDERS, default="gemini", help="--extract judge: the judge")
+    d.add_argument("--replay", default=None, metavar="RUN_ID",
+                   help="Depth 2: read every input (snapshot, units, pages, searches, LLM answers, the id "
+                        "register) from that run's folder; the register is never written")
+    d.add_argument("--strict", action="store_true",
+                   help="With --replay: stop on any input that is not in the run folder; nothing is sent")
     d.add_argument("--debug", action="store_true", help="Enable debug logging")
 
     u = sub.add_parser("subunits", help="Ask an AI for the sub-units of a university or school")
@@ -260,13 +303,20 @@ def run_cli():
                              "Nothing was run.")
         if args.replay_searches and args.no_search:
             raise SystemExit("discover: --replay-searches and --no-search do not go together. Nothing was run.")
+        if (args.replay or args.strict) and args.depth != 2:
+            raise SystemExit("discover: --replay and --strict need --depth 2. Nothing was run.")
+        if args.strict and not args.replay:
+            raise SystemExit("discover: --strict needs --replay RUN_ID. Nothing was run.")
+        if args.replay and args.no_search:
+            raise SystemExit("discover: --replay and --no-search do not go together. Nothing was run.")
         if args.extract and args.depth != 2:
             raise SystemExit("discover: --extract needs --depth 2. Nothing was run.")
         if args.depth == 2:
             setup = extract_setup_from(args)
             hierarchy_with_run_log(args.university_qids, sys.argv[1:], depth=2, expand=args.expand,
                                    search=not args.no_search, decide=args.decide,
-                                   replay_searches=args.replay_searches, extract_setup=setup)
+                                   replay_searches=args.replay_searches, extract_setup=setup,
+                                   replay_run=args.replay, strict=args.strict)
         else:
             discover_with_run_log(args.university_qids, sys.argv[1:])
 

@@ -280,7 +280,10 @@ def open_connection(scheme: str, host: str, port: int, ip: str, timeout: float):
 def fetch(url: str, *, resolve: Callable = socket.getaddrinfo, connect: Callable = None,
           max_redirects: int = MAX_REDIRECTS, max_bytes: int = MAX_BYTES,
           max_seconds: float = MAX_SECONDS, clock: Callable[[], float] = time.monotonic) -> FetchResult:
-    """Fetch one cited URL under the rules above. Never raises for a bad URL or server."""
+    """Fetch one cited URL under the rules above. Never raises for a bad URL or server
+    (a strict replay raises ReplayMiss before anything is sent)."""
+    from wikidata_discover import config
+    config.check_replay(f"a page fetch ({url})")
     connect = connect or open_connection
     start = clock()
     result = FetchResult(url=url, outcome="error")

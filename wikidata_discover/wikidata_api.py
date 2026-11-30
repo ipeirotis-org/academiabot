@@ -28,6 +28,7 @@ class WikidataRateLimited(Exception):
 def quick_wd_search(label: str, language: str = "en") -> List[Tuple[str, str]]:
     """Search Wikidata labels and aliases in `language`. Honors Retry-After on 429
     instead of failing fast."""
+    config.check_replay(f"a Wikidata search ({label!r})")
     check_deadline("a Wikidata search")
     time.sleep(bounded_wait(_WD_API_DELAY))
     check_deadline("a Wikidata search")   # the polite pause may have crossed the deadline
@@ -56,6 +57,7 @@ def quick_wd_search(label: str, language: str = "en") -> List[Tuple[str, str]]:
     ),
 )
 def _labels_batch(qids: List[str], language: str) -> dict:
+    config.check_replay("a Wikidata labels request")
     check_deadline("a Wikidata labels request")
     time.sleep(bounded_wait(_WD_API_DELAY))
     resp = requests.get(

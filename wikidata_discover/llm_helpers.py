@@ -202,6 +202,7 @@ def reset_clients() -> None:
 
 def _get_openai_client():
     global _openai_client
+    config.check_replay("an OpenAI request")
     if _openai_client is None:
         from openai import OpenAI
         _openai_client = OpenAI(api_key=require_key("OPENAI_API_KEY", config.OPENAI_API_KEY), timeout=LLM_TIMEOUT_S)
@@ -210,6 +211,7 @@ def _get_openai_client():
 
 def _get_anthropic_client():
     global _anthropic_client
+    config.check_replay("an Anthropic request")
     if _anthropic_client is None:
         import anthropic
         _anthropic_client = anthropic.Anthropic(
@@ -220,6 +222,7 @@ def _get_anthropic_client():
 
 def _get_gemini_client():
     global _gemini_client
+    config.check_replay("a gemini request")
     if _gemini_client is None:
         from google import genai
         from google.genai import types as genai_types
