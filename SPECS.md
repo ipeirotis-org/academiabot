@@ -5,10 +5,11 @@ version here.
 
 How to use it:
 
-1. The student names a track and a week. `TASKS.md` section 4 has the dates.
+1. The student names a track and a week. From Nov 30, `TASKS.md` names weeks by their dates;
+   "The plan from Nov 30 to Dec 17" below says which sections here each one builds.
 2. Read that week here, and the matching week in `TASKS.md`.
-3. The acceptance test is the "You check it by" steps of that week in `TASKS.md`, plus the
-   **Tests** list of that week here. Write each item of the Tests list as a pytest test.
+3. The acceptance test is the checkbox in `TASKS.md` (its "Done when", where it has one), plus
+   the **Tests** list of that week here. Write each item of the Tests list as a pytest test.
    Make them all pass, and show them passing.
 4. Read the parts of `AGENTS.md` it points to ("Run log", "Hierarchy file", "Running
    collection in the cloud").
@@ -18,9 +19,31 @@ short version for the students. Every rule it held is here now: in the build tex
 week, in its Tests list, and in the method of each research question. The schedule moved on
 the same date; the week numbers stayed the same.
 
-Section numbers in this file ("section 8") refer to `TASKS.md`. The SPARQL queries are in
+"Section 8" in this file means the Research questions section of `TASKS.md`. The SPARQL queries are in
 `docs/SPARQL_QUERIES.md`. When this file and `AGENTS.md` disagree, stop and ask. When a week
 changes, change it here and in `TASKS.md` in the same pull request.
+
+
+## The plan from Nov 30 to Dec 17
+
+On 2026-11-29 the rest of the term was cut to one goal: the departments of Stern, Courant
+and Steinhardt go on Wikidata by Dec 17, under the right school, each with a source page a
+person checked. NYU's schools are already linked on Wikidata, so the upload holds only
+departments (and any P749 a department is missing to its school). This table maps each dated
+week of `TASKS.md` to the sections below that it builds.
+
+| `TASKS.md` week | Builds | Notes |
+| --- | --- | --- |
+| Anya, Nov 30 to Dec 6 | Anya week 7 (rules for the three schools' departments only) and Anya week 9 (the exporter) | The exporter takes a `--school` scope (one or more school QIDs) and writes only departments under those schools. All week 9 Tests apply, plus: an export scoped to one school lists no unit outside it, in the file or in the manifest. Preview only. |
+| Anya, Dec 7 to 13 | No new code | Rerun alignment for the three schools against today's Wikidata (the week 6 command), then export from the reviewed units. |
+| Anya, Dec 14 to 17 | No new code | A person uploads under their own account. Record the batch id in `TASKS.md`; check with `docs/SPARQL_QUERIES.md`. |
+| Shuo, Nov 30 to Dec 6 | Shuo week 7 (already built on `claude/shuo-week7`) | Merge it, then review the three schools' departments with its `review` command. |
+| Shuo, Dec 7 to 13 | `review_protocol.json` and `docs/REVIEW_PROTOCOL.md` | The protocol file is the one the week 9 exporter reads (see Anya week 9). Scoring Maria's 20 items needs no new code. |
+| Shuo, Dec 14 to 17 | No new code | |
+
+Moved to January: Anya week 8 (twelve universities), Anya week 10 (page first), Shuo weeks 8
+and 9 (Prolific), and Shuo week 10 (pre-upload check). Their specifications stay below
+unchanged, for when they come back.
 
 
 
@@ -147,14 +170,14 @@ query makes the unit uncertain, never new; a decision that no provider can make 
 uncertain, and the run continues; a deadline still stops the attempt; the same decision asked
 twice at the same time is sent once.
 
-### Anya, week 7 (Nov 20 to 26, Thanksgiving)
+### Anya, week 7 (now Nov 30 to Dec 6, for the three schools' departments)
 
 **The messy cases.** Code that follows `docs/MODELING_RULES.md`: joint departments get two
 parents (with the rank and qualifiers the rules set for each link), same-name departments stay
 separate, renamed units are handled the way the rules say, campuses and offices are handled the
 way the rules say. One test per rule.
 
-### Anya, week 8 (Nov 27 to Dec 3)
+### Anya, week 8 (moved to January)
 
 **Twelve universities.** An `--extract` flag that picks the extraction setup (one provider, or
 two generators and a judge). Set it to the setup Shuo chose at the end of week 6, then run
@@ -169,7 +192,7 @@ Wikidata or a page changed; that is correct.
 identical to the original run; a replay never writes to the id register or to
 `cross_register.json`.
 
-### Anya, week 9 (Dec 4 to 10)
+### Anya, week 9 (now Nov 30 to Dec 6, scoped to the three schools)
 
 **A correct export.** The QuickStatements exporter reads the hierarchy file and the `reviews`
 table. It links with P749 (not P361), puts a reference on every statement from the evidence for
@@ -188,9 +211,9 @@ is new) waits for `ingest-qids`, **uncertain** is never exported. A "fix" verdic
 exported directly: the correction is applied to the hierarchy file (a corrected source URL goes
 through the fetcher first), which makes a new node version, and that version needs its own
 accept. Which verdicts authorize a unit (how many accepts, whether any reject blocks it,
-experts only or not) is read from `review_protocol.json`, so the rule Shuo writes in week 10 is
+experts only or not) is read from `review_protocol.json`, so the rule Shuo writes (Dec 7 to 13) is
 the rule the export applies; the week 9 exporter ships a `review_protocol.json` with the
-default (one blind expert accept and no reject), and Shuo's week 10 protocol replaces it.
+default (one blind expert accept and no reject), and Shuo's protocol replaces it.
 Accepts are counted per distinct reviewer, never per row: one person's blind and second-pass
 accepts count once. A reviewer's latest blind verdict is what counts toward the accepts; a
 reject or a fix from that reviewer in either pass blocks (a fix means only the corrected
@@ -227,7 +250,7 @@ rank shows up in the manifest as a hand edit.
   wrong rank appears in the manifest as a hand edit.
 - Without `review_protocol.json`, or with an invalid one, the export refuses to run.
 
-### Anya, week 10 (Dec 11 to 17, together with week 11)
+### Anya, week 10 (moved to January)
 
 First, fixes the upload needs. Then **page first**, for research question A2: an
 `--extract page-first` mode that finds the unit's own page listing its sub-units (on the unit's
@@ -238,7 +261,7 @@ the share of units whose page supports them (Shuo's week 6 verifier), and cost.
 **Tests:** in page-first mode, every unit cites the one saved page, and its name is in the
 text of that page.
 
-### Anya, week 11 (Dec 11 to 17, together with week 10)
+### Anya, week 11 (moved to January)
 
 Cleanup. All tests pass. Boxes ticked in `TASKS.md`.
 
@@ -399,7 +422,7 @@ rules. Accuracy is given over all pairs and over the pairs whose page the model 
 the first number includes the pairs that the page status alone decides. The department judge
 test of week 4 already used search-on lists, so only the school judge test was rerun.
 
-### Shuo, week 7 (Nov 27 to Dec 3)
+### Shuo, week 7 (built; used Nov 30 to Dec 6)
 
 **One confidence per unit, and a review sheet.** Combine the checks into one confidence per
 node of a hierarchy file, using only checks recorded against the node's current version. The
@@ -426,7 +449,7 @@ overwriting another reviewer's, and records the run and the node version it was 
 AGENTS.md), plus which pass it was and a hash of the whole row as shown, so a verdict always
 says exactly what the reviewer saw.
 
-### Shuo, week 8 (Dec 4 to 10, together with week 9)
+### Shuo, week 8 (moved to January)
 
 **A Prolific task, ready to launch.** One parent link per item: the unit's name, one of its
 parents, and the saved page as a picture (not copyable text). Answer accept, reject, or fix.
@@ -439,7 +462,7 @@ one; a worker who took either version is excluded from the other (Prolific's exc
 so no blind answer comes from someone who has seen the verifier's answers. The instructions ask
 workers directly not to use AI tools. A script that computes agreement with your verdicts.
 
-### Shuo, week 9 (Dec 4 to 10, together with week 8)
+### Shuo, week 9 (moved to January)
 
 **Prolific pilot, and the quality estimate.** Draw a random sample of about 150 parent links
 from Anya's 12-university run: one item per unit and parent, so the two links of a joint unit
@@ -468,7 +491,7 @@ true. Workers are scored against "supported" only, because the page is all they 
 verdicts given without the verifier's answer enter the S2 estimate, because otherwise the
 verifier's errors come back as human agreement.
 
-### Shuo, week 10 (Dec 11 to 17, together with week 11)
+### Shuo, week 10 (moved to January)
 
 **Pre-upload check.** A command that reads an export file and its manifest, and checks them
 against the hierarchy file, the `reviews` table, `review_protocol.json` (refusing to run if
@@ -490,6 +513,6 @@ line is deleted; when one P17 value in the export file is edited by hand; when a
 deleted from both the file and the manifest; and when `review_protocol.json` is missing or
 invalid.
 
-### Shuo, week 11 (Dec 11 to 17, together with week 10)
+### Shuo, week 11 (moved to January)
 
 Cleanup. All tests pass. Boxes ticked in `TASKS.md`.
