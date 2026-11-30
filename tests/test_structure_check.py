@@ -112,3 +112,43 @@ def test_shared_id_between_different_kinds_of_unit_is_never_a_suggested_merge():
     ucla = pair("University of California Los Angeles Department of English", "UCLA Department of English",
                 "University of California, Los Angeles")
     assert len(dm.suggested_merges([ucla])) == 1
+
+
+import json as _json
+
+import pytest
+
+
+@pytest.mark.parametrize("mode", ["--no-wikidata", "--reuse-reads"])
+def test_a_run_without_fresh_reads_leaves_the_saved_reads_unchanged(tmp_path, monkeypatch, mode):
+    """Review of pull request 31: --no-wikidata wrote empty dicts over ids_and_meta.json."""
+    out, snaps = tmp_path / "week7", tmp_path / "snapshots"
+    (out / "wikidata_reads").mkdir(parents=True)
+    snaps.mkdir()
+    saved = out / "wikidata_reads" / "ids_and_meta.json"
+    saved.write_text(_json.dumps({"ids": {"Q2": {"isni": ["0000000000000001"], "ringgold": ["1"]}},
+                                  "meta": {"Q2": {"sitelinks": 3, "statements": 9}}}))
+    before = saved.read_bytes()
+    s = snap(unit("Q2", "Department of History", p31=("academic department",)),
+             unit("Q3", "School of Law", p31=("academic department",)),
+             unit("Q4", "College of Arts", p31=("academic department",)))
+    (snaps / "U.json").write_text(_json.dumps(s))
+    nyu = tmp_path / "nyu.json"
+    nyu.write_text(_json.dumps({"university_qid": "Q49210", "university_label": "New York University",
+                                "run_id": "r", "nodes": []}))
+    labels = tmp_path / "labels.csv"
+    labels.write_text("item_id,university_qid,university,unit_name,my_qid,second_qid,notes\n")
+    (tmp_path / "searches").mkdir()
+    (tmp_path / "decisions.jsonl").write_text("")
+    (tmp_path / "nyu_snap.json").write_text(_json.dumps({"units": {}}))
+    monkeypatch.setattr(sc, "OUT", out)
+    monkeypatch.setattr(sc, "SNAP_DIR", snaps)
+    monkeypatch.setattr(sc, "NYU_FILE", nyu)
+    asked = []
+    monkeypatch.setattr(sc, "wikidata_ids", lambda qids, *a, **k: asked.append(list(qids)) or {})
+    sc.main([mode, "--a1-labels", str(labels), "--a1-searches", str(tmp_path / "searches"),
+             "--a1-decisions", str(tmp_path / "decisions.jsonl"), "--nyu-snapshot", str(tmp_path / "nyu_snap.json")])
+    assert (out / "structure_flags.csv").exists()          # the run did finish
+    assert saved.read_bytes() == before
+    if mode == "--no-wikidata":
+        assert asked == []
