@@ -221,3 +221,10 @@ so a person decides, until Panos sets the rule.
 11. **Department or program** (rule 4): how to decide when the page does not say.
 12. **Rank and qualifiers of a single-parent link.** Preferred or normal? Any qualifiers, such
     as start time (P580)?
+13. **Hand-labeled duplicate without shared evidence: is a person's judgment enough to suggest
+    a merge?** Case: the UAMS College of Medicine has two items, Q7863741 ("UAMS College of
+    Medicine", medical school, website medicine.uams.edu, Little Rock, 1 sitelink) and
+    Q101024194 ("University of Arkansas for Medical Sciences College of Medicine", faculty,
+    ISNI 0000000403925148, Ringgold 155638). Both are P361 of the university (Q941298); neither
+    has P749 or P276. They share no website, location, ISNI, or Ringgold id, so rule 9.4 does
+    not suggest a merge, although Anya labeled them as one unit in the A1 sample (A1-134).

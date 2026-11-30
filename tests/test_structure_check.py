@@ -72,7 +72,7 @@ def test_out_of_scope_units_are_never_flagged_as_duplicates():
 
 
 def test_suggested_merges_need_rule_evidence_never_a_name_alone():
-    base = {"flag": sc.FLAGS["a"], "qid": "Q1", "other_qid": "Q2", "name": "a", "other_name": "b",
+    base = {"flag": sc.FLAGS["a"], "qid": "Q1", "other_qid": "Q2", "name": "School of Law", "other_name": "Law School",
             "university_qid": "U", "university_label": "x", "source": "s", "suggested_canonical_qid": "Q1"}
     name_only = dict(base, evidence="same name and same parent U")
     with_site = dict(base, evidence="same name and same parent U; shared website x.edu")
@@ -97,3 +97,18 @@ def test_spot_check_draws_10_of_d_and_10_of_e_with_a_fixed_seed():
     assert len(a) == 20 and [r["qid"] for r in a] == [r["qid"] for r in b]
     assert all(r["seed"] == sc.SPOT_SEED for r in a)
     assert {r["status"] for r in sc.counts(rows) if r["flag"] in (sc.FLAGS["d"], sc.FLAGS["e"])} == {"candidates for review"}
+
+
+def test_shared_id_between_different_kinds_of_unit_is_never_a_suggested_merge():
+    def pair(a, b, uni):
+        return {"flag": sc.FLAGS["a"], "qid": "Q1", "other_qid": "Q2", "name": a, "other_name": b,
+                "university_qid": "U", "university_label": uni, "source": "s",
+                "suggested_canonical_qid": "Q2", "evidence": "shared ISNI 1"}
+    assert dm.suggested_merges([pair("Columbia University Department of Physics", "Nevis Laboratories",
+                                     "Columbia University")]) == []
+    assert dm.suggested_merges([pair("LIU Brooklyn", "Long Island University", "LIU Post")]) == []
+    assert dm.suggested_merges([pair("Talbot School of Theology Christian Apologetics", "Talbot School of Theology",
+                                     "Biola University")]) == []
+    ucla = pair("University of California Los Angeles Department of English", "UCLA Department of English",
+                "University of California, Los Angeles")
+    assert len(dm.suggested_merges([ucla])) == 1
