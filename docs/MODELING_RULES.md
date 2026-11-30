@@ -1,6 +1,7 @@
 # Modeling rules
 
-**Status: Proposed by Anya, 2026-10-29.** A rule marked **Open** has no decision yet.
+**Status: Proposed by Anya, 2026-10-29; sections 9 and 10 added 2026-11-30.** A rule marked
+**Open** has no decision yet. Section 9 holds five proposed decisions to confirm with Panos.
 
 These rules say which units go into a hierarchy, and with which type. The code, the review
 sheet, and the export follow them. Each rule has one real example from weeks 1 to 4. A
@@ -124,3 +125,106 @@ is the main reason why Stanford's gap in the week 3 gap report is -1,219.
   and to Shanghai Jiao Tong University (Q525169). The week 3 snapshot `snapshot-us-tier1`
   has it, and week 3 check 3 found it. It is the only label with this typo in the 1,519
   snapshots.
+
+## 9. Proposed decisions (Proposed by Anya, to confirm with Panos)
+
+These five rules are proposals. The code follows them until Panos confirms or changes them.
+Each one is marked "Proposed by Anya, to confirm with Panos" (2026-11-30).
+
+### 9.1 Same name, different schools: Tandon and Courant Mathematics
+
+**Proposed by Anya, to confirm with Panos.** Tandon's Department of Mathematics and the Arts
+and Science (Courant) Department of Mathematics (Q101027501) are separate units, unless a page
+shows that they are one unit.
+
+Reason: two schools can each have a department with the same name (rule 10.2). The Tandon page
+engineering.nyu.edu/academics/departments says: "The Courant Department of Mathematics is the
+math department for both the Faculty of Arts and Science and the Tandon School of Engineering."
+That sentence says one department serves both schools. If Panos accepts the page as proof,
+Mathematics becomes one joint unit with two parents (rule 10.1). Until then, the code keeps
+them separate and flags the pair for a person. In the annotation pilot (P16), both annotators
+answered `unclear` for Tandon as the parent.
+
+### 9.2 The unit is the university: Alaska Bible College
+
+**Proposed by Anya, to confirm with Panos.** When a proposed unit is the university itself,
+leave it out of the hierarchy, with the reason in the file's `left_out`.
+
+Reason: a unit cannot be part of itself. In the A1 sample (A1-045), the unit "Alaska Bible
+College" is the university Alaska Bible College (Q4708506), with the same website.
+
+### 9.3 Same name, different types: Constantin College and Eugene Constantin Campus
+
+**Proposed by Anya, to confirm with Panos.** Constantin College (a college of the University of
+Dallas) and the Eugene Constantin Campus (its Rome campus, udallas.edu/rome) are two separate
+units: one school and one campus.
+
+Reason: a campus is a place and a college is an academic unit (rule 5). A shared name does not
+make them one unit. In the A1 sample (A1-114), the search found the college, not the campus.
+
+### 9.4 Two Wikidata items for one unit: UAMS College of Medicine
+
+**Proposed by Anya, to confirm with Panos.** When Wikidata has two items for one unit, flag the
+pair for a person. Never merge the items, and never write to Wikidata.
+
+In our data, both QIDs lead to one node. The canonical QID is used for matching, joins, and
+counts. The other QID stays in `wikidata_duplicates`. The canonical QID is the item with a
+Wikipedia sitelink, then the item with more statements, then the lower Q-number. A pair counts
+as one unit only with evidence: the same parent and the same location or website, or a shared
+ISNI (P213), Ringgold (P3500), or ROR (P6782) id. A shared name is never enough. A college is
+never paired with its university or with a hospital.
+
+Reason: a merge on Wikidata is a decision for a person. Example: the University of Arkansas
+for Medical Sciences College of Medicine has two items, Q7863741 and Q101024194 (A1-134).
+Q7863741 is the older item and is the proposed canonical QID.
+
+### 9.5 Wrong P31 on Wikidata
+
+**Proposed by Anya, to confirm with Panos.** Take the unit type from the name and the page, not
+from P31. Report a wrong P31 in the structure check. Do not fix it.
+
+Reason: Wikidata types are often wrong. Examples: the College of Natural and Agricultural
+Sciences at UC Riverside (Q101028421, A1-141) is typed as a faculty; "New York University
+Department of Accounting" is typed as a business school (week 5).
+
+## 10. Open questions for Panos
+
+Each question has a real case. The code gives every case below the result "held: rule open",
+so a person decides, until Panos sets the rule.
+
+1. **Joint unit in one university.** The Furman Center (Q594306) has P749 to Wagner and P355
+   from the Law School. Is it one unit with two P749 parents? Which rank does each link get
+   (both normal?), and which qualifiers?
+2. **Same-name departments.** Proposed default, already in the code: departments with the
+   same name under different parents are separate units, unless they share a QID or a
+   website. Confirm.
+3. **One department under several parents.** Computer Science is in the NYU tree under 4
+   parents. Is it one unit with several parents, or several units?
+4. **A unit with parents in two universities.** NYU Shanghai has P749 to NYU and to East China
+   Normal University (Q2034790). Which register owns it? Which rank and qualifiers does each
+   link get? No saved page names East China Normal University: is the Wikidata statement
+   enough evidence for that link?
+5. **The Faculty of Arts and Science.** Q107684046 contains the College of Arts and Science and
+   the Graduate School of Arts and Science, which also sit directly under NYU. Is the Faculty
+   a level of the tree? Which parent does the College get?
+6. **Departments attached to the university.** 33 Wikidata items, such as "New York University
+   Department of Accounting", hang directly under NYU and not under their school. Do we add
+   P749 to the school? What happens to the existing link to NYU? (We never remove statements.)
+7. **Centers, institutes, labs, and minors** (rule 1): in scope, and with which type? Cases:
+   Courant's Center for Data Science, the Furman Center, a minor such as "Political Science"
+   at NYU Abu Dhabi.
+8. **Study-away sites.** NYU has 13 (for example NYU Florence). Are they campuses in scope?
+   Do they get P749? Today their children are not looked up.
+9. **Renamed units** (section 8): which name becomes the label, and does the old name become
+   an alias?
+10. **Typos on Wikidata** (section 8): match through, report, or fix?
+11. **Department or program** (rule 4): how to decide when the page does not say.
+12. **Rank and qualifiers of a single-parent link.** Preferred or normal? Any qualifiers, such
+    as start time (P580)?
+13. **Hand-labeled duplicate without shared evidence: is a person's judgment enough to suggest
+    a merge?** Case: the UAMS College of Medicine has two items, Q7863741 ("UAMS College of
+    Medicine", medical school, website medicine.uams.edu, Little Rock, 1 sitelink) and
+    Q101024194 ("University of Arkansas for Medical Sciences College of Medicine", faculty,
+    ISNI 0000000403925148, Ringgold 155638). Both are P361 of the university (Q941298); neither
+    has P749 or P276. They share no website, location, ISNI, or Ringgold id, so rule 9.4 does
+    not suggest a merge, although Anya labeled them as one unit in the A1 sample (A1-134).

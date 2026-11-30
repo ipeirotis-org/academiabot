@@ -28,6 +28,9 @@ academiabot/
 │   ├── node_register.py         # Stable node ids: the register in gs://academiabot/hierarchy/<QID>/ids.json
 │   ├── alignment.py             # Week 6: six read-only searches and the decision (choose, yes-no)
 │   ├── a1_eval.py               # Research question A1: run (searches, decisions) and score (rates)
+│   ├── modeling_rules.py        # Week 7: docs/MODELING_RULES.md as pure functions; open rules give "held: rule open"
+│   ├── structure_check.py       # Extra beyond week 7: read-only flags a to g over NYU, us-tier1 snapshots, A1
+│   ├── duplicate_mapping.py     # Extra beyond week 7: suggested merges and original -> canonical QID -> node_id
 │   ├── data/                    # study_away_sites.json, extra_intermediates.pem (pinned CA certificate)
 │   ├── cloud/collect_function.py # Cloud Function (gen 2) entry point: one time slice of a run, on a schedule
 │   ├── requirements.txt
@@ -830,6 +833,52 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
 - The Codespace restarted at 12:50, 13:57, and 16:04 UTC on 2026-11-18 and stopped the
   detached runs each time (idle timeout). Start long runs with `setsid nohup`, keep the
   Codespace open, and resume with `--resume-from` / `--replay-searches`.
+- Week 7 (Anya, branch `anya-week-7`, 2026-11-30). `docs/MODELING_RULES.md` section 9 has
+  five proposed decisions ("Proposed by Anya, to confirm with Panos") and section 10 the open
+  questions. `modeling_rules.py` applies the decided rules (1 to 7) and the proposed ones (9.1
+  to 9.5) as pure functions; every open rule returns `HELD` ("held: rule open"), never a guess.
+  Rank and qualifiers of a parent link come from `PARENT_LINK_RULES` (kinds `single`,
+  `joint_same_university`, `other_university`); every entry is HELD until Panos decides, and
+  filling the table is the only change needed. "faculty" is its own name type, so a "College
+  of ..." typed as faculty is reported (rule 9.5). `modeling_rules.py` is not yet called by
+  `discover`; wiring it in is week 8 or later.
+- Week 7 check: `python -m wikidata_discover.scripts.week7_oddities` reads the saved week 6
+  replay run (`discover-20261118T192056Z-01d646`, its hierarchy file and its snapshot in the
+  bucket) and writes `results/week7/oddities_check.csv` (expected, actual, week 6 file, match).
+  No AI call. 2026-11-30: 47 of 47 rows as expected. 41 Wikidata department items hang
+  directly on NYU (the midpoint report said 33: that count was narrower); 30 of them still
+  have a node directly under NYU in the week 6 file.
+- Extra work beyond week 7 (not in TASKS.md or SPECS.md): `python -m
+  wikidata_discover.structure_check --a1-labels ... --a1-searches ... --a1-decisions ...
+  --nyu-snapshot ...` (local copies of the A1 files in `gs://academiabot/a1/`, the A1 run's
+  saved searches, and the NYU week 6 snapshot) writes `results/week7/structure_flags.csv` and
+  `structure_flag_counts.csv`. Seven flag types, a to g, listed in the module docstring.
+  Read only: no AI call, no Wikidata write, `results/cache` untouched. It reads ISNI (P213),
+  Ringgold (P3500), sitelinks, and statement counts by SPARQL and saves every response under
+  `results/week7/wikidata_reads/`; `--reuse-reads` uses the saved reads, `--no-wikidata` skips
+  them. It reads the snapshots in `results/runs/snapshot-us-tier1/snapshots/`. Chairs,
+  offices, museums, and libraries are never flagged. Flags d and e are "candidates for
+  review", not errors (the counts file has a `status` column). `spot_check_d_e.csv` holds 10
+  random rows of each (seed 20261130) for a hand check. Run 2026-11-30: a 129, b 18, c 193,
+  d 2,344, e 5,426, f 38, g 5. The flags are not `checks` rows: Shuo's
+  kinds (agreement, judge, page_status, soft_404, on_domain, name_on_page, verifier) ask
+  whether evidence supports a unit; these flags ask about Wikidata's data and the tree's
+  shape, and most are on snapshot items that have no node. No overlap in kinds; a new kind
+  for the NYU nodes needs Shuo's agreement first.
+- Extra work beyond week 7: `python -m wikidata_discover.duplicate_mapping` reads the
+  duplicate_items flags and writes `results/week7/suggested_merges.csv` (merge_from, merge_to,
+  evidence; for a person, never applied) and `node_qid_map.csv` (original QID -> canonical QID
+  -> node_id). A pair is suggested only with rule 9.4 evidence (shared ISNI, Ringgold, or ROR,
+  or the same parent with the same website or location); a name match alone stays a flag.
+  A guard on top (never evidence itself): both names give the same type and match closely
+  once the university's name and initials are removed. Without it, a shared ISNI paired
+  Columbia's Physics department with Nevis Laboratories, and LIU Brooklyn with Long Island
+  University. Run 2026-11-30: 9 suggested merges of 129 duplicate flags. UAMS (Q7863741,
+  Q101024194) is not one: same parent only, no shared website, location, or id (open question
+  10.13).
+  Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
+  limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
+  is not yet read by alignment or the id register.
 
 | Table | One row per | Must contain |
 |---|---|---|
