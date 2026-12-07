@@ -279,3 +279,12 @@ def test_cli_refuses_without_a_protocol(tmp_path):
     args = write_inputs(tmp_path, hierarchy())
     (tmp_path / "p.json").unlink()
     assert P.main(args + ["--no-rebuild"]) == 1
+
+
+def test_latest_verdict_uses_utc_time_across_bigquery_and_local_rows():
+    from datetime import datetime, timezone
+    h = hierarchy()
+    rv = reviews(h)
+    late_reject = review(h, "n00182", "shuo", "reject", rid="bq", pass_="shown")
+    late_reject["reviewed_at"] = datetime(2026, 12, 8, 11, 0, tzinfo=timezone.utc)
+    assert any("blocked by shuo: reject" in p for p in run(h, rv + [late_reject]))

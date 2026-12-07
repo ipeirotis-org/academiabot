@@ -186,7 +186,13 @@ def confidence(checks: Sequence[dict], parent_ids: Sequence[str] = ()) -> Tuple[
             reasons_low.append(f"{kind}: fail")
         elif any(r != "pass" for r in results):
             reasons_mid.append(f"{kind}: {'fail' if 'fail' in results else 'unclear'}")
-    verdicts = {c.get("parent_id"): c["result"] for c in by_kind.get("verifier", [])}
+    # A parent link checked more than once on this version: any fail wins, then unclear, so
+    # the order the rows come back in never changes the confidence (review of pull request 32).
+    by_parent: Dict[str, List[str]] = {}
+    for c in by_kind.get("verifier", []):
+        by_parent.setdefault(c.get("parent_id"), []).append(c["result"])
+    verdicts = {pid: ("fail" if "fail" in rs else "pass" if all(r == "pass" for r in rs) else "unclear")
+                for pid, rs in by_parent.items()}
     for pid in parent_ids or list(verdicts):
         r = verdicts.get(pid)
         if r is None:
@@ -306,20 +312,37 @@ def read_pages_index(out_dir: Path) -> Dict[str, dict]:
 
 # ─────────────────────────  RUN  ─────────────────────────
 
-def run_providers_of(hierarchy: dict) -> List[str]:
-    """The providers that listed units in this run, from the nodes. Pure."""
-    return sorted({n.get("provider") for n in hierarchy["nodes"] if n.get("provider")})
+def node_providers(node: dict) -> List[str]:
+    """The providers that named this node: `providers` when the file has it, else `provider`. Pure."""
+    many = node.get("providers")
+    if isinstance(many, (list, tuple)) and many:
+        return sorted({p for p in many if p})
+    return [node["provider"]] if node.get("provider") else []
+
+
+def run_providers_of(hierarchy: dict) -> Dict[str, List[str]]:
+    """parent id -> the providers that listed units under that parent in this run. Agreement
+    compares only providers that answered the same parent's request: with a fallback, the
+    schools can come from one provider and one school's departments from another, and those
+    are not two answers to one question (review of pull request 32). Pure."""
+    out: Dict[str, set] = {}
+    for n in hierarchy["nodes"]:
+        for pid in n.get("parent_ids") or []:
+            out.setdefault(pid, set()).update(node_providers(n))
+    return {k: sorted(v) for k, v in out.items()}
 
 
 def check_all(hierarchy: dict, pages: Dict[str, dict], domains: Sequence[str], verify: Optional[Verify]) -> List[dict]:
-    providers = run_providers_of(hierarchy)
+    by_parent = run_providers_of(hierarchy)
     rows = []
     nodes = reviewable_nodes(hierarchy)
     for i, n in enumerate(nodes, 1):
         e = unit_evidence(n)
         page = pages.get(e["evidence_id"]) if e else None
-        named = [n["provider"]] if n.get("provider") else []
-        rows.extend(node_checks(n, page, domains, verify, providers, named))
+        parents = n.get("parent_ids") or []
+        # A joint unit: only providers that answered every one of its parents' requests.
+        providers = sorted(set.intersection(*[set(by_parent.get(p, [])) for p in parents])) if parents else []
+        rows.extend(node_checks(n, page, domains, verify, providers, node_providers(n)))
         if i % 50 == 0:
             console.print(f"  {i} of {len(nodes)} nodes")
     return rows

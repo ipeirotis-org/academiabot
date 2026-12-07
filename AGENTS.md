@@ -491,6 +491,16 @@ request 27, not merged), so the week 7 code reads the JSON file and does not imp
   Shuo's choice (2026-11-28): Shuo and Panos each review rows 1 to 150 of the first pass.
   The sheets were not cut; empty rows are ignored on load.
 
+- Review of pull request 32 (2026-12-07): a parent link with several verifier checks on one
+  version is fail if any is fail, else unclear unless all pass, so row order never matters.
+  Agreement compares only providers that answered the same parent's request (`run_providers_of`
+  gives providers per parent; a node's own providers come from `providers`, else `provider`).
+  A shown sheet needs `--reviewed-by NAME`. `reviewed_at` values are compared as UTC instants
+  (`review_time`), because BigQuery gives datetimes and the local store gives text. A CSV
+  sheet keeps a new line inside a cell. `read_reviews` uses the local store alone when
+  BigQuery cannot be read. No NYU confidence changed: the NYU run has one verifier check per
+  link and one provider.
+
 Tests: `tests/test_confidence.py`, `tests/test_review.py` (`test_check1_*` to `test_check3_*`
 are the three "You check it by" steps), fixture `tests/fixtures/hierarchy_nyu_sample.json`
 (10 nodes of the NYU file).

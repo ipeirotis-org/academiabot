@@ -81,7 +81,8 @@ def load(path: Optional[Path] = None) -> dict:
 
 
 def _time(r: dict) -> str:
-    return str(r.get("reviewed_at") or "")
+    from wikidata_discover.review import review_time
+    return review_time(r.get("reviewed_at"))
 
 
 def _all_checked(r: dict) -> bool:

@@ -31,7 +31,7 @@ version, and the unit shows up again as unreviewed.
 Usage:
     python -m wikidata_discover.review sheet HIERARCHY.json --pass blind [--limit N] [--out FILE.xlsx]
     python -m wikidata_discover.review sheet HIERARCHY.json --pass blind --under n00005 n00010 n00018
-    python -m wikidata_discover.review sheet HIERARCHY.json --pass shown --checks DIR/node_checks.csv
+    python -m wikidata_discover.review sheet HIERARCHY.json --pass shown --reviewed-by shuo --checks DIR/node_checks.csv
     python -m wikidata_discover.review load FILE.xlsx --reviewer shuo
     python -m wikidata_discover.review status HIERARCHY.json [--reviewer shuo]
     python -m wikidata_discover.review export --university Q49210 --out reviews.csv
@@ -41,6 +41,7 @@ Usage:
 import argparse
 import csv
 import hashlib
+import io
 import json
 import random
 import sys
@@ -368,7 +369,7 @@ def read_sheet(path: Path) -> List[Dict[str, str]]:
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = raw.decode("cp1252")
-        rows = list(csv.DictReader(text.splitlines()))
+        rows = list(csv.DictReader(io.StringIO(text, newline="")))
     else:
         from openpyxl import load_workbook
         wb = load_workbook(path, read_only=True, data_only=True)
@@ -523,8 +524,28 @@ def plan_load(sheet_rows: Sequence[Dict[str, str]], reviewer: str, existing: Seq
 
 # ─────────────────────────  STATUS  ─────────────────────────
 
+def review_time(v) -> str:
+    """A reviewed_at value as a sortable UTC text "YYYY-MM-DDTHH:MM:SS.ffffffZ". BigQuery gives
+    a datetime, the local store gives "2026-12-08T10:00:00Z"; compared as raw text the two forms
+    sort wrongly on the same day (review of pull request 32). Pure."""
+    from datetime import datetime, timezone
+    if not v:
+        return ""
+    if not isinstance(v, datetime):
+        text = str(v).strip().replace(" ", "T")
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            v = datetime.fromisoformat(text)
+        except ValueError:
+            return str(v)
+    if v.tzinfo is None:
+        v = v.replace(tzinfo=timezone.utc)
+    return v.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
 def _time(r: dict) -> str:
-    return str(r.get("reviewed_at") or "")
+    return review_time(r.get("reviewed_at"))
 
 
 def current_reviews(node: dict, reviews: Sequence[dict], university_qid: Optional[str] = None) -> List[dict]:
@@ -682,12 +703,16 @@ def read_reviews(university_qid: Optional[str] = None, local: Optional[Path] = N
     the local file (when BigQuery could not be reached)."""
     rows: List[dict] = []
     if local is None:
-        from google.cloud import bigquery
-        from wikidata_discover import run_log
-        client = bigquery.Client(project=config.GCP_PROJECT)
-        q = f"SELECT * FROM `{run_log.table_ref('reviews')}`" + (" WHERE university_qid = @q" if university_qid else "")
-        params = [bigquery.ScalarQueryParameter("q", "STRING", university_qid)] if university_qid else []
-        rows = [dict(r) for r in client.query(q, job_config=bigquery.QueryJobConfig(query_parameters=params)).result()]
+        try:
+            from google.cloud import bigquery
+            from wikidata_discover import run_log
+            client = bigquery.Client(project=config.GCP_PROJECT)
+            q = f"SELECT * FROM `{run_log.table_ref('reviews')}`" + (" WHERE university_qid = @q" if university_qid else "")
+            params = [bigquery.ScalarQueryParameter("q", "STRING", university_qid)] if university_qid else []
+            rows = [dict(r) for r in client.query(q, job_config=bigquery.QueryJobConfig(query_parameters=params)).result()]
+        except Exception as e:  # no credentials, no network, no table: use the local store alone
+            console.print(f"[yellow]Could not read reviews from BigQuery ({type(e).__name__}: {e}). "
+                          f"Using only the local store {LOCAL_STORE}.[/yellow]")
     path = local or LOCAL_STORE
     if Path(path).exists():
         ids = {r["review_id"] for r in rows}
@@ -726,6 +751,10 @@ def export_rows(reviews: Sequence[dict]) -> List[dict]:
 # ─────────────────────────  COMMANDS  ─────────────────────────
 
 def cmd_sheet(args) -> Path:
+    if args.review_pass == "shown" and (not args.reviewed_by or args.unreviewed):
+        # A shown sheet shows the checks. Give it only for units this reviewer already judged
+        # blind, or a later "blind" verdict on another unit would not be blind (review of pull request 32).
+        raise SystemExit("A shown sheet needs --reviewed-by NAME: it holds only the units NAME already judged blind.")
     hierarchy = conf.load_hierarchy(Path(args.hierarchy))
     checks: List[dict] = []
     if args.review_pass == "shown":
