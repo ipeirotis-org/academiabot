@@ -35,6 +35,7 @@ Usage:
     python -m wikidata_discover.review load FILE.xlsx --reviewer shuo
     python -m wikidata_discover.review status HIERARCHY.json [--reviewer shuo]
     python -m wikidata_discover.review export --university Q49210 --out reviews.csv
+    python -m wikidata_discover.review compare HIERARCHY.json --reviewers shuo panos [--under ...] [--sheets]
 """
 
 import argparse
@@ -562,6 +563,115 @@ def status_rows(hierarchy: dict, reviews: Sequence[dict], reviewer: Optional[str
     return rows
 
 
+# ─────────────────────────  COMPARE TWO REVIEWERS (week 8, PR 30 plan)  ─────────────────────────
+
+def _as_obj(v, default):
+    """A JSON column as a Python value (BigQuery gives text, the local store gives objects). Pure."""
+    if isinstance(v, str):
+        try:
+            return json.loads(v) if v else default
+        except ValueError:
+            return default
+    return v if v is not None else default
+
+
+def first_by_reviewer(reviews: Sequence[dict], review_pass: str) -> Dict[str, dict]:
+    """Each reviewer's first verdict in one pass: the independent judgment, before any
+    talk between reviewers. Pure."""
+    out: Dict[str, dict] = {}
+    for r in sorted((r for r in reviews if r.get("pass") == review_pass), key=_time):
+        out.setdefault(r["reviewer"], r)
+    return out
+
+
+def latest_any_pass(reviews: Sequence[dict]) -> Dict[str, dict]:
+    """Each reviewer's latest verdict in either pass. Pure."""
+    out: Dict[str, dict] = {}
+    for r in sorted(reviews, key=_time):
+        out[r["reviewer"]] = r
+    return out
+
+
+def cohen_kappa(pairs: Sequence[Tuple[str, str]], labels: Sequence[str] = VERDICTS) -> Optional[float]:
+    """Cohen's kappa of two raters over the same items. None with no pairs, or when chance
+    agreement is 1 (every answer the same). Pure."""
+    n = len(pairs)
+    if not n:
+        return None
+    po = sum(1 for a, b in pairs if a == b) / n
+    pe = sum((sum(1 for a, _ in pairs if a == x) / n) * (sum(1 for _, b in pairs if b == x) / n) for x in labels)
+    if pe >= 1:
+        return None
+    return (po - pe) / (1 - pe)
+
+
+def _fixes_text(r: Optional[dict]) -> str:
+    if not r:
+        return ""
+    c = _as_obj(r.get("corrections"), {})
+    return "; ".join(f"{k}={v}" for k, v in sorted(c.items()))
+
+
+def compare_reviewers(hierarchy: dict, reviews: Sequence[dict], a: str, b: str,
+                      node_ids: Optional[Iterable[str]] = None) -> Tuple[dict, List[dict]]:
+    """(summary, one row per unit) for reviewers a and b on the current version of each node.
+
+    Agreement uses each reviewer's FIRST blind verdict, so a verdict changed after the two
+    talked does not raise it. The outcome uses each reviewer's LATEST verdict in either pass:
+    `both accept` (goes to the export), `disagree` (to settle), `both block` (reject or fix by
+    both), `waiting` (one or both have no verdict). Two fixes with different corrections are a
+    disagreement too. Pure."""
+    a, b = a.lower(), b.lower()
+    keep = set(node_ids) if node_ids is not None else None
+    qid = hierarchy.get("university_qid")
+    rows, pairs, fix_differs = [], [], 0
+    for n in conf.reviewable_nodes(hierarchy):
+        if keep is not None and n["node_id"] not in keep:
+            continue
+        cur = [r for r in current_reviews(n, reviews, qid) if r.get("reviewer") in (a, b)]
+        first = first_by_reviewer(cur, "blind")
+        last = latest_any_pass(cur)
+        fa, fb = first.get(a), first.get(b)
+        la, lb = last.get(a), last.get(b)
+        if fa and fb:
+            pairs.append((fa["verdict"], fb["verdict"]))
+            if fa["verdict"] == fb["verdict"] == "fix" and _fixes_text(fa) != _fixes_text(fb):
+                fix_differs += 1
+        if not (la and lb):
+            outcome = "waiting"
+        elif la["verdict"] == lb["verdict"] == "accept":
+            outcome = "both accept"
+        elif la["verdict"] != lb["verdict"] or (la["verdict"] == "fix" and _fixes_text(la) != _fixes_text(lb)):
+            outcome = "disagree"
+        else:
+            outcome = "both block"
+        parents = conf.parents(n)
+        rows.append({"node_id": n["node_id"], "name": n.get("name", ""), "unit_type": n.get("unit_type", ""),
+                     "parent": parents[0]["name"] if parents else "", "qid": n.get("qid") or "new",
+                     "outcome": outcome,
+                     f"{a}_first": fa["verdict"] if fa else "", f"{b}_first": fb["verdict"] if fb else "",
+                     f"{a}_latest": la["verdict"] if la else "", f"{b}_latest": lb["verdict"] if lb else "",
+                     f"{a}_fixes": _fixes_text(la), f"{b}_fixes": _fixes_text(lb),
+                     f"{a}_notes": (la or {}).get("notes", ""), f"{b}_notes": (lb or {}).get("notes", "")})
+    both = len(pairs)
+    same = sum(1 for x, y in pairs if x == y)
+    kappa = cohen_kappa(pairs)
+    acc = [("accept" if x == "accept" else "block", "accept" if y == "accept" else "block") for x, y in pairs]
+    kappa2 = cohen_kappa(acc, ("accept", "block"))
+    summary = {"reviewer_a": a, "reviewer_b": b, "units": len(rows), "both_judged_blind": both,
+               "same_verdict": same, "agreement": round(same / both, 3) if both else "",
+               "kappa": round(kappa, 3) if kappa is not None else "",
+               "same_accept_or_not": sum(1 for x, y in acc if x == y),
+               "kappa_accept_or_not": round(kappa2, 3) if kappa2 is not None else "",
+               "both_fix_different_corrections": fix_differs}
+    for v1 in VERDICTS:
+        for v2 in VERDICTS:
+            summary[f"{a}_{v1}__{b}_{v2}"] = sum(1 for x, y in pairs if x == v1 and y == v2)
+    for o in ("both accept", "disagree", "both block", "waiting"):
+        summary[f"outcome_{o.replace(' ', '_')}"] = sum(1 for r in rows if r["outcome"] == o)
+    return summary, rows
+
+
 # ─────────────────────────  STORAGE  ─────────────────────────
 
 LOCAL_STORE = RESULTS_DIR / "reviews_local.jsonl"
@@ -700,6 +810,32 @@ def cmd_status(args) -> List[dict]:
     return rows
 
 
+def cmd_compare(args) -> Tuple[dict, List[dict]]:
+    hierarchy = conf.load_hierarchy(Path(args.hierarchy))
+    reviews = read_reviews(hierarchy.get("university_qid"), Path(args.local) if args.local else None)
+    keep = nodes_under(hierarchy, args.under) if args.under else None
+    a, b = args.reviewers
+    summary, rows = compare_reviewers(hierarchy, reviews, a, b, keep)
+    out = Path(args.out) if args.out else RESULTS_DIR / f"{hierarchy.get('university_qid')}_compare_{a}_{b}"
+    out.mkdir(parents=True, exist_ok=True)
+    from wikidata_discover.eval.agreement import write_csv
+    write_csv(out / "summary.csv", [summary], list(summary))
+    write_csv(out / "units.csv", rows, list(rows[0]) if rows else ["node_id"])
+    disagree = [r for r in rows if r["outcome"] == "disagree"]
+    write_csv(out / "disagreements.csv", disagree, list(rows[0]) if rows else ["node_id"])
+    if disagree and args.sheets:
+        ids = [r["node_id"] for r in disagree]
+        srows, columns, fill = build_rows(hierarchy, "blind", node_ids=ids, seed=args.seed)
+        for who in (a, b):
+            write_sheet(out / f"settle_{who.lower()}.xlsx", srows, columns, fill,
+                        f"Settle: {len(srows)} units where {a} and {b} disagree. Load with --reviewer {who.lower()}.")
+    console.print(f"{summary['both_judged_blind']} units judged blind by both; same verdict on "
+                  f"{summary['same_verdict']} (kappa {summary['kappa']}). Both accept: "
+                  f"{summary['outcome_both_accept']}, disagree: {summary['outcome_disagree']}, "
+                  f"waiting: {summary['outcome_waiting']}. {out}")
+    return summary, rows
+
+
 def cmd_export(args) -> Path:
     reviews = read_reviews(args.university, Path(args.local) if args.local else None)
     if args.reviewer:
@@ -739,6 +875,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     t.add_argument("--reviewer")
     t.add_argument("--local")
     t.add_argument("--out")
+    c = sub.add_parser("compare", help="agreement of two reviewers, and the units they disagree on")
+    c.add_argument("hierarchy")
+    c.add_argument("--reviewers", nargs=2, required=True, metavar=("A", "B"))
+    c.add_argument("--under", nargs="+", metavar="PARENT", help="only units under these node ids or QIDs")
+    c.add_argument("--sheets", action="store_true", help="also write a settle sheet per reviewer (disagreements only)")
+    c.add_argument("--seed", type=int, default=SEED)
+    c.add_argument("--local")
+    c.add_argument("--out", help="output folder")
     e = sub.add_parser("export", help="write the saved reviews to a CSV")
     e.add_argument("--university")
     e.add_argument("--reviewer")
@@ -751,6 +895,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return cmd_load(args)
     elif args.cmd == "status":
         cmd_status(args)
+    elif args.cmd == "compare":
+        cmd_compare(args)
     else:
         cmd_export(args)
     return 0

@@ -402,3 +402,92 @@ def test_cli_sheet_under(tmp_path):
     rows = R.read_sheet(out)
     assert sorted(r["node_id"] for r in rows) == ["n00085", "n00182", "n00224"]
     assert [r["row"] for r in rows] == ["1", "2", "3"]
+
+
+# ─────────────────────────  WEEK 8 (PR 30 PLAN): COMPARE TWO REVIEWERS  ─────────────────────────
+
+def load_at(path, reviewer, store, stamp):
+    rows = R.read_sheet(path)
+    new, problems, _ = R.plan_load(rows, reviewer, R.read_reviews(local=store))
+    assert problems == []
+    for r in new:
+        r["review_id"] = run_log.new_id()
+        r["reviewed_at"] = stamp
+    R.append_local(new, store)
+    return new
+
+
+def fix_cells(row, name):
+    return {"verdict": "fix", "fix_name": name,
+            **{f"url_checked_{k}": "yes" for k in (1, 2) if row.get(f"page_{k}_url")}}
+
+
+def two_reviewers(tmp_path):
+    """Shuo and Panos judge the first 5 rows blind: rows 1-2 both accept, row 3 accept and
+    reject, row 4 both fix with different names, row 5 only Shuo."""
+    store = tmp_path / "reviews.jsonl"
+    path, rows, _ = sheet(tmp_path, name="s.xlsx")
+    ids = [r["node_id"] for r in rows]
+    by = {r["node_id"]: r for r in rows}
+    shuo = {ids[0]: accept_cells(by[ids[0]]), ids[1]: accept_cells(by[ids[1]]), ids[2]: accept_cells(by[ids[2]]),
+            ids[3]: fix_cells(by[ids[3]], "Name A"), ids[4]: {"verdict": "reject", "notes": "not a unit"}}
+    panos = {ids[0]: accept_cells(by[ids[0]]), ids[1]: accept_cells(by[ids[1]]),
+             ids[2]: {"verdict": "reject", "notes": "a center"}, ids[3]: fix_cells(by[ids[3]], "Name B")}
+    for who, answers, stamp in (("shuo", shuo, "2026-12-08T10:00:00Z"), ("panos", panos, "2026-12-08T11:00:00Z")):
+        p, _, _ = sheet(tmp_path, name=f"{who}.xlsx")
+        fill_xlsx(p, answers)
+        load_at(p, who, store, stamp)
+    return store, ids, by
+
+
+def test_compare_counts_agreement_on_units_both_judged(tmp_path):
+    store, ids, _ = two_reviewers(tmp_path)
+    summary, rows = R.compare_reviewers(hierarchy(), R.read_reviews(local=store), "shuo", "panos")
+    assert summary["both_judged_blind"] == 4 and summary["same_verdict"] == 3
+    assert summary["agreement"] == 0.75
+    assert summary["shuo_accept__panos_reject"] == 1 and summary["shuo_fix__panos_fix"] == 1
+    assert summary["both_fix_different_corrections"] == 1
+    out = {r["node_id"]: r["outcome"] for r in rows}
+    assert [out[k] for k in ids[:5]] == ["both accept", "both accept", "disagree", "disagree", "waiting"]
+    assert summary["outcome_both_accept"] == 2 and summary["outcome_disagree"] == 2
+
+
+def test_cohen_kappa():
+    assert R.cohen_kappa([]) is None
+    assert R.cohen_kappa([("accept", "accept"), ("reject", "reject")]) == 1.0
+    assert R.cohen_kappa([("accept", "accept")] * 3) is None
+    k = R.cohen_kappa([("accept", "accept"), ("accept", "reject"), ("reject", "reject"), ("reject", "accept")])
+    assert abs(k) < 1e-9
+
+
+def test_a_settled_verdict_changes_the_outcome_but_not_the_agreement(tmp_path):
+    """Panos changes the reject on row 3 to accept after the two talk. The unit is now
+    accepted by both, but agreement still uses each first blind verdict."""
+    store, ids, by = two_reviewers(tmp_path)
+    before, _ = R.compare_reviewers(hierarchy(), R.read_reviews(local=store), "shuo", "panos")
+    p, _, _ = sheet(tmp_path, name="settle.xlsx", node_ids=[ids[2]])
+    fill_xlsx(p, {ids[2]: accept_cells(by[ids[2]])})
+    load_at(p, "panos", store, "2026-12-09T09:00:00Z")
+    after, rows = R.compare_reviewers(hierarchy(), R.read_reviews(local=store), "shuo", "panos")
+    assert {r["node_id"]: r["outcome"] for r in rows}[ids[2]] == "both accept"
+    assert after["same_verdict"] == before["same_verdict"] and after["agreement"] == before["agreement"]
+
+
+def test_a_verdict_on_an_old_version_is_not_compared(tmp_path):
+    store, ids, _ = two_reviewers(tmp_path)
+    later = copy.deepcopy(hierarchy())
+    n = next(x for x in later["nodes"] if x["node_id"] == ids[0])
+    n["source_url"] = "https://www.nyu.edu/another-page"
+    _, rows = R.compare_reviewers(later, R.read_reviews(local=store), "shuo", "panos")
+    assert {r["node_id"]: r["outcome"] for r in rows}[ids[0]] == "waiting"
+
+
+def test_cli_compare_writes_report_and_settle_sheets(tmp_path):
+    store, ids, _ = two_reviewers(tmp_path)
+    out = tmp_path / "cmp"
+    R.main(["compare", str(FIXTURE), "--reviewers", "shuo", "panos", "--local", str(store),
+            "--out", str(out), "--sheets"])
+    for f in ("summary.csv", "units.csv", "disagreements.csv", "settle_shuo.xlsx", "settle_panos.xlsx"):
+        assert (out / f).exists(), f
+    settle = R.read_sheet(out / "settle_panos.xlsx")
+    assert sorted(r["node_id"] for r in settle) == sorted(ids[2:4])
