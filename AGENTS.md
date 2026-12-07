@@ -495,6 +495,39 @@ Tests: `tests/test_confidence.py`, `tests/test_review.py` (`test_check1_*` to `t
 are the three "You check it by" steps), fixture `tests/fixtures/hierarchy_nyu_sample.json`
 (10 nodes of the NYU file).
 
+## Three-school review, compare, protocol, pre-upload check (Shuo, PR 30 plan)
+
+Built 2026-12-07 on branch `claude/shuo-week8` (on top of `claude/shuo-week7`). Shuo chose to
+follow the plan in pull request 30 (not merged on that day): review the units of Stern,
+Courant and Steinhardt with Panos, settle the disagreements, write the protocol, and build
+the pre-upload check. The Prolific task of master's weeks 8 and 9 moves to January there.
+
+- `review sheet ... --under NODE_OR_QID ...` keeps units with a parent link to one of the
+  given node ids or QIDs (`nodes_under`). The rows keep the full sheet's order, columns, and
+  `shown_hash`, so a verdict counts on either sheet. NYU: `--under n00005 n00010 n00018` gives
+  55 units (Stern 32, Steinhardt 20, Courant 3); 13 of them are in week 7 rows 1 to 150. The
+  sheets are in the project files at `week8-review/`.
+- `review compare HIERARCHY.json --reviewers A B [--under ...] [--sheets]` writes
+  `summary.csv` (agreement, Cohen's kappa on 3 verdicts and on accept or not, the 3x3 table),
+  `units.csv`, `disagreements.csv`, and with `--sheets` one blind sheet per reviewer with the
+  disagreement units only. Agreement uses each reviewer's FIRST blind verdict on the current
+  version; the outcome (both accept, disagree, both block, waiting) uses the LATEST verdict in
+  either pass. Two fixes with different corrections are a disagreement.
+- `protocol.py` reads and validates `review_protocol.json` (draft: 2 accepts from shuo and
+  panos, expert only, reject and fix block, every page checked) and decides
+  `authorization(node, reviews, protocol)`. It also holds `TYPE_QIDS` (P31 per unit type,
+  from "Data model" above) and `COUNTRY_QIDS` (P17 for the 13 country labels in the NYU file,
+  where `country.qid` is empty for 572 of 604 nodes). Anya's exporter must use the same values.
+- `preupload.py` (rules in its docstring) refuses a file for a missing or invalid protocol, a
+  statement without its manifest row or the reverse, a stale version, a node not accepted
+  under the protocol, wrong manifest review ids, a value that differs from the hierarchy file,
+  a missing or foreign reference, or an in-scope node missing from the manifest. The manifest
+  format (`MANIFEST_COLUMNS`) is defined here, because the exporter did not exist yet; Anya's
+  exporter must write it. The rebuild step calls `wikidata_discover.exporter.build_export`;
+  until that exists the check refuses unless `--no-rebuild` is given.
+
+Tests: `tests/test_review.py` (week 8 part), `tests/test_preupload.py`.
+
 ## LLM integration details
 
 - `extract_divisions_openai/anthropic/gemini()`: one per provider, same output shape. Only the OpenAI call
