@@ -83,3 +83,5 @@ wikidata_discover/results/subunits/
 wikidata_discover/results/page_checks/
 wikidata_discover/results/verifier/
 wikidata_discover/results/setup_choice/
+wikidata_discover/results/confidence/
+wikidata_discover/results/review/
