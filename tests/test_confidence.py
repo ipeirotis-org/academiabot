@@ -139,3 +139,41 @@ def test_summarize_and_checks_csv_round_trip(tmp_path):
     again = conf.summarize(nodes, conf.read_checks_csv(tmp_path / "node_checks.csv"))
     assert again == conf.summarize(nodes, checks)
     assert len(again) == 9
+
+
+# ─────────────────────────  REVIEW OF PULL REQUEST 32  ─────────────────────────
+
+def _page_checks(result="pass"):
+    return [{"kind": k, "result": result, "parent_id": None} for k in conf.PAGE_KINDS]
+
+
+def test_repeated_verifier_checks_do_not_depend_on_row_order():
+    a = _page_checks() + [{"kind": "verifier", "result": "fail", "parent_id": "root"},
+                          {"kind": "verifier", "result": "pass", "parent_id": "root"}]
+    b = list(reversed(a))
+    assert conf.confidence(a, ["root"])[0] == conf.confidence(b, ["root"])[0] == "low"
+    c = _page_checks() + [{"kind": "verifier", "result": "unclear", "parent_id": "root"},
+                          {"kind": "verifier", "result": "pass", "parent_id": "root"}]
+    assert conf.confidence(c, ["root"])[0] == conf.confidence(list(reversed(c)), ["root"])[0] == "medium"
+
+
+def test_agreement_compares_only_providers_that_answered_the_same_parent():
+    """Schools from Anthropic, one school's departments from OpenAI (a fallback): no node gets
+    an agreement check, because no parent was answered by 2 providers."""
+    h = copy.deepcopy(hierarchy())
+    for n in h["nodes"]:
+        n["provider"] = "openai" if n.get("parent_ids") == ["n00001"] else "anthropic"
+    by_parent = conf.run_providers_of(h)
+    assert by_parent["n00001"] == ["openai"] and by_parent["root"] == ["anthropic"]
+    checks = conf.check_all(h, {}, ["nyu.edu"], supported)
+    assert not [c for c in checks if c["kind"] == "agreement"]
+
+
+def test_agreement_passes_for_a_unit_two_providers_named():
+    h = copy.deepcopy(hierarchy())
+    for n in h["nodes"]:
+        if n.get("parent_ids") == ["n00001"]:
+            n["providers"] = ["anthropic", "openai"] if n["node_id"] == "n00182" else ["openai"]
+    checks = conf.check_all(h, {}, ["nyu.edu"], supported)
+    agree = {c["node_id"]: c["result"] for c in checks if c["kind"] == "agreement"}
+    assert agree["n00182"] == "pass" and agree["n00085"] == "fail"

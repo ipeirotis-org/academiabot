@@ -357,3 +357,51 @@ def test_shown_cells_do_not_depend_on_the_order_of_the_checks():
     a = {r["node_id"]: r["shown_hash"] for r in R.build_rows(h, "shown", checks)[0]}
     b = {r["node_id"]: r["shown_hash"] for r in R.build_rows(h, "shown", list(reversed(checks)))[0]}
     assert a == b
+
+
+# ─────────────────────────  REVIEW OF PULL REQUEST 32  ─────────────────────────
+
+def test_a_shown_sheet_needs_reviewed_by(tmp_path):
+    with pytest.raises(SystemExit):
+        R.main(["sheet", str(FIXTURE), "--pass", "shown", "--checks", "x.csv", "--out", str(tmp_path / "s.csv")])
+    with pytest.raises(SystemExit):
+        R.main(["sheet", str(FIXTURE), "--pass", "shown", "--reviewed-by", "shuo", "--unreviewed",
+                "--checks", "x.csv", "--out", str(tmp_path / "s.csv")])
+
+
+def test_review_times_from_bigquery_and_the_local_store_sort_together():
+    from datetime import datetime, timezone
+    bq = {"reviewer": "shuo", "pass": "blind", "verdict": "reject",
+          "reviewed_at": datetime(2026, 12, 8, 11, 0, tzinfo=timezone.utc)}
+    local = {"reviewer": "shuo", "pass": "blind", "verdict": "accept", "reviewed_at": "2026-12-08T10:00:00Z"}
+    assert R.latest_by_reviewer([bq, local], "blind")["shuo"]["verdict"] == "reject"
+    assert R.latest_by_reviewer([local, bq], "blind")["shuo"]["verdict"] == "reject"
+    assert R.review_time("2026-12-08 10:00:00+00:00") == R.review_time("2026-12-08T10:00:00Z")
+
+
+def test_a_csv_sheet_keeps_a_note_with_a_new_line(tmp_path):
+    path, rows, _ = sheet(tmp_path, name="s.csv")
+    import csv as _csv
+    with path.open(newline="", encoding="utf-8") as f:
+        data = list(_csv.DictReader(f))
+    data[0].update({"verdict": "reject", "notes": "First line\nSecond line"})
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = _csv.DictWriter(f, fieldnames=list(data[0]))
+        w.writeheader()
+        w.writerows(data)
+    back = R.read_sheet(path)
+    assert back[0]["notes"] == "First line\nSecond line"
+    new, problems, _ = R.plan_load(back, "shuo", [])
+    assert problems == [] and new[0]["notes"] == "First line\nSecond line"
+
+
+def test_reviews_fall_back_to_the_local_store_when_bigquery_fails(tmp_path, monkeypatch):
+    import google.cloud.bigquery as bq
+
+    def boom(*a, **k):
+        raise RuntimeError("no credentials")
+    monkeypatch.setattr(bq, "Client", boom)
+    store = tmp_path / "local.jsonl"
+    store.write_text(json.dumps({"review_id": "r1", "university_qid": "Q49210", "verdict": "accept"}) + "\n")
+    monkeypatch.setattr(R, "LOCAL_STORE", store)
+    assert [r["review_id"] for r in R.read_reviews("Q49210")] == ["r1"]
