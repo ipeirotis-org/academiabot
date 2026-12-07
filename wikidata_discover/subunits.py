@@ -15,6 +15,7 @@ Each sub-unit also adds a candidates row with status "unaligned": it is not yet 
 with Wikidata (alignment is week 6). Offices are kept, with in_scope "no".
 """
 import csv
+import hashlib
 import logging
 import re
 from pathlib import Path
@@ -79,12 +80,25 @@ def no_item_unit(label: str, website: str, parent_qid: str, fetch=fetch_unit) ->
             "is_university": False, "is_system": False}
 
 
+def _name_slug(label: Optional[str]) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (label or "").lower()).strip("-")[:60] or "unit"
+
+
 def unit_stem(unit: Dict[str, Any]) -> str:
-    """The file name part for a unit: its QID, or "noitem-" and its name in lower case
-    with every other character a hyphen when it has no item. Pure."""
+    """The file name part for a unit: its QID, or, when it has no item, "noitem-", its
+    parent's QID, and its name in lower case with every other character a hyphen
+    ("noitem-Q7208107-conservatory-of-performing-arts"). The parent keeps two schools of
+    the same name at two universities apart, so one never overwrites the other's files. Pure."""
     if unit.get("qid"):
         return unit["qid"]
-    return "noitem-" + (re.sub(r"[^a-z0-9]+", "-", (unit.get("label") or "").lower()).strip("-")[:60] or "unit")
+    parent = unit.get("parent_qid") or ""
+    return "noitem-" + (f"{parent}-" if parent else "") + _name_slug(unit.get("label"))
+
+
+def legacy_unit_stem(unit: Dict[str, Any]) -> str:
+    """The stem that files of a unit with no item had before 2026-11-27 ("noitem-" and the
+    name only), so files written then can still be read. Pure."""
+    return unit["qid"] if unit.get("qid") else "noitem-" + _name_slug(unit.get("label"))
 
 
 MAX_LEVELS_UP = 6
@@ -172,7 +186,12 @@ class CitedPages:
             self.fetches += 1
             read = fetcher.read_result(result)
             eid = fetcher.record(self.log, result, names, read) if self.log is not None else None
-            self.pages[url] = {"evidence_id": eid, "outcome": result.outcome, "text": read[0], "name_check": read[1]}
+            content = getattr(result, "content", None)
+            self.pages[url] = {"evidence_id": eid, "outcome": result.outcome, "text": read[0], "name_check": read[1],
+                               "content_hash": hashlib.sha256(content).hexdigest() if content is not None else None,
+                               # The text's hash: nyu.edu pages put a new encrypted token in a script
+                               # block on every request, so the bytes change while the text does not.
+                               "text_hash": hashlib.sha256(read[0].encode()).hexdigest() if read[0] else None}
         return {url: self.pages[url] for url in citing}
 
 
