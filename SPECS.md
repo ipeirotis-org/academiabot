@@ -142,7 +142,10 @@ have a denominator:
 **Tests:** a unit found only by full-text search is linked, not new; two of our nodes for
 one unit under two names are merged; two Wikidata items for one unit are flagged and not
 merged; every node records its candidates and the reason; the yes-or-no mode runs behind its
-flag and leaves the default unchanged.
+flag and leaves the default unchanged. Added in the review of pull request 27: a failed details
+query makes the unit uncertain, never new; a decision that no provider can make makes the unit
+uncertain, and the run continues; a deadline still stops the attempt; the same decision asked
+twice at the same time is sent once.
 
 ### Anya, week 7 (Nov 20 to 26, Thanksgiving)
 
