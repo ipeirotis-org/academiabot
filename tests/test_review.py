@@ -357,3 +357,48 @@ def test_shown_cells_do_not_depend_on_the_order_of_the_checks():
     a = {r["node_id"]: r["shown_hash"] for r in R.build_rows(h, "shown", checks)[0]}
     b = {r["node_id"]: r["shown_hash"] for r in R.build_rows(h, "shown", list(reversed(checks)))[0]}
     assert a == b
+
+
+# ─────────────────────────  WEEK 8 (PR 30 PLAN): A SHEET FOR SOME SCHOOLS  ─────────────────────────
+
+def test_nodes_under_keeps_children_of_the_named_parents():
+    h = hierarchy()
+    assert R.nodes_under(h, ["n00001"]) == ["n00182", "n00085", "n00224"]
+    assert R.nodes_under(h, ["n00003"]) == ["n00283"]
+    assert sorted(R.nodes_under(h, ["n00001", "n00003"])) == ["n00085", "n00182", "n00224", "n00283"]
+
+
+def test_nodes_under_takes_a_qid_and_keeps_a_joint_unit_once():
+    h = hierarchy()
+    every = R.nodes_under(h, ["Q49210"])
+    assert "n00022" in every and len(every) == len(set(every))
+    assert R.nodes_under(h, ["Q49210"]) == R.nodes_under(h, ["root"])
+
+
+def test_nodes_under_refuses_an_unknown_parent():
+    with pytest.raises(ValueError):
+        R.nodes_under(hierarchy(), ["n99999"])
+
+
+def test_school_sheet_has_the_same_order_columns_and_hash_as_the_full_sheet(tmp_path):
+    """A verdict on the school sheet is the same as on the full sheet: same version and
+    shown_hash, and the rows keep the full sheet's random order."""
+    h = hierarchy()
+    full = R.build_rows(h, "blind")
+    part = R.build_rows(h, "blind", node_ids=R.nodes_under(h, ["n00001", "n00003"]))
+    assert part[1] == full[1] and part[2] == full[2]
+    full_ids = [r["node_id"] for r in full[0]]
+    part_ids = [r["node_id"] for r in part[0]]
+    assert part_ids == [k for k in full_ids if k in set(part_ids)]
+    by_id = {r["node_id"]: r for r in full[0]}
+    for r in part[0]:
+        assert r["shown_hash"] == by_id[r["node_id"]]["shown_hash"]
+        assert r["node_version"] == by_id[r["node_id"]]["node_version"]
+
+
+def test_cli_sheet_under(tmp_path):
+    out = tmp_path / "three.csv"
+    assert R.main(["sheet", str(FIXTURE), "--pass", "blind", "--under", "n00001", "--out", str(out)]) in (0, None)
+    rows = R.read_sheet(out)
+    assert sorted(r["node_id"] for r in rows) == ["n00085", "n00182", "n00224"]
+    assert [r["row"] for r in rows] == ["1", "2", "3"]

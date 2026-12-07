@@ -30,6 +30,7 @@ version, and the unit shows up again as unreviewed.
 
 Usage:
     python -m wikidata_discover.review sheet HIERARCHY.json --pass blind [--limit N] [--out FILE.xlsx]
+    python -m wikidata_discover.review sheet HIERARCHY.json --pass blind --under n00005 n00010 n00018
     python -m wikidata_discover.review sheet HIERARCHY.json --pass shown --checks DIR/node_checks.csv
     python -m wikidata_discover.review load FILE.xlsx --reviewer shuo
     python -m wikidata_discover.review status HIERARCHY.json [--reviewer shuo]
@@ -250,6 +251,27 @@ def build_rows(hierarchy: dict, review_pass: str, checks: Sequence[dict] = (), s
             r[c] = ""
         r["shown_hash"] = shown_hash(r, hashed)
     return rows, columns, fill
+
+
+def nodes_under(hierarchy: dict, parents: Iterable[str]) -> List[str]:
+    """The node ids of every reviewable node with at least one parent link to one of
+    `parents` (node ids or QIDs), in hierarchy order. A unit with two parents is kept when
+    either parent is named. An unknown parent raises ValueError, so a typo never gives an
+    empty sheet. Pure."""
+    nodes = hierarchy.get("nodes") or []
+    by_qid = {n.get("qid"): n["node_id"] for n in nodes if n.get("qid")}
+    ids = {n["node_id"] for n in nodes} | {link["parent_id"] for n in nodes for link in conf.parents(n)}
+    want = set()
+    for p in parents:
+        p = p.strip()
+        if p in ids:
+            want.add(p)
+        elif p in by_qid:
+            want.add(by_qid[p])
+        else:
+            raise ValueError(f"{p} is not a node id or QID of this hierarchy file")
+    return [n["node_id"] for n in conf.reviewable_nodes(hierarchy)
+            if any(link["parent_id"] in want for link in conf.parents(n))]
 
 
 # ─────────────────────────  THE SHEET FILE  ─────────────────────────
@@ -605,6 +627,9 @@ def cmd_sheet(args) -> Path:
         status = {s["node_id"]: s for s in status_rows(hierarchy, reviews, args.reviewer or args.reviewed_by)}
         want = "unreviewed" if args.unreviewed else "reviewed"
         keep = [k for k, s in status.items() if s["status"] == want]
+    if args.under:
+        under = set(nodes_under(hierarchy, args.under))
+        keep = [k for k in keep if k in under] if keep is not None else sorted(under)
     rows, columns, fill = build_rows(hierarchy, args.review_pass, checks, seed=args.seed, limit=args.limit, node_ids=keep)
     qid = hierarchy.get("university_qid") or "unknown"
     out = Path(args.out) if args.out else RESULTS_DIR / f"{qid}_{args.review_pass}.xlsx"
@@ -700,6 +725,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     s.add_argument("--reviewed-by", help="only units this reviewer judged in the first pass, on the current version")
     s.add_argument("--reviewer", help="with --unreviewed: units this reviewer has not judged")
     s.add_argument("--local", help="read reviews from this JSONL file instead of BigQuery")
+    s.add_argument("--under", nargs="+", metavar="PARENT",
+                   help="only units with a parent link to one of these node ids or QIDs (the same order as the full sheet)")
     s.add_argument("--out", help="the sheet file (.xlsx, or .csv)")
     l_ = sub.add_parser("load", help="save the verdicts of a filled sheet as new reviews rows")
     l_.add_argument("file")
