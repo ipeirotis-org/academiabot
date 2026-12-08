@@ -993,9 +993,13 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   The real draw refuses fewer than 12 universities; `--test` takes any files, drops the cap, and
   never uploads. `--upload` puts every file in `gs://academiabot/annotation_pilot/v3/`
   (answers_internal under `internal/`) with if_generation_match=0, after checking that none exists.
-  Not yet drawn. Test 2026-12-08 on Caltech and MIT (seed 20261208): pools Caltech 0 confident,
-  9 uncertain; MIT 5 confident, 50 uncertain. "No flags" is strict: most aligned MIT units carry
-  a Q4 or "wrong P31 ... faculty" flag, so the 12-university confident pool may be under 50.
+  Not yet drawn. Confident (Anya, 2026-12-08, `DEFINITIONS`, also in pilot_meta.json): linked,
+  orphan, or new; the saved page names the unit; no flags except "wrong P31 ... faculty" on a
+  school or college and a Q4 "propose P749" with a saved page (a Q4 "check" still counts). New
+  units have no QID, so the draw first takes just enough confident rows with a QID to reach 60
+  rows with an item (`confident_draw` "with item (minimum)", else "whole pool"; weight by it).
+  Test 2026-12-08 on Caltech and MIT (seed 20261208): pools Caltech 33 confident, 9 uncertain;
+  MIT 65 confident, 37 uncertain; 56 rows with an item (two universities cannot reach 60).
   Caltech's final file is to be rerun with the Q6 extension after the job (Anya, 2026-12-08).
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known

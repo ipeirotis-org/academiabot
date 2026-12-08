@@ -46,7 +46,7 @@ def test_strata_follow_the_definitions():
         assert rows[n]["stratum"] == "uncertain", n
     assert "Q4 check" in rows["Q4 check"]["uncertain_reasons"]
     assert "duplicate proposal" in rows["In a proposal"]["uncertain_reasons"]
-    assert rows["New clean"]["stratum"] == "none"
+    assert rows["New clean"]["stratum"] == "confident"          # Anya, 2026-12-08: new counts too
     assert rows["In a proposal"]["plant_options"] == {"duplicate_other_item": "Q7"}
 
 
@@ -197,3 +197,59 @@ def test_upload_never_overwrites_and_stops_before_any_upload(tmp_path):
 def test_test_mode_never_uploads():
     with pytest.raises(SystemExit, match="never uploads"):
         ap.main(["--test", "--upload", "--seed", "1", "x.json"])
+
+
+def test_the_two_ignored_flags_keep_a_unit_confident_and_a_q4_check_does_not():
+    faculty = "wrong P31 reported: the name says school, P31 says faculty (rule 9.5: report, do not fix)"
+    propose = ("propose P749 to School of Engineering (the school's saved page https://eng.u.edu/ lists "
+               "'Department of Physics'); keep the existing P749 to the university (rule 10.6, Q4)")
+    check4 = ("check: Wikidata attaches this department to the university; no saved page ties it to School "
+              "of Science, so no P749 to the school is proposed (rule 10.6, Q4)")
+    d = university(1, 0, 0, 0)
+    school = node("s", "School of Engineering", "Q1", "orphan", flags=[faculty])
+    school["unit_type"] = "school"
+    dept_with_faculty_flag = node("t", "Department of Art", "Q5", "orphan", flags=[faculty])   # a department
+    d["nodes"] += [school, dept_with_faculty_flag,
+                   node("p", "Department of Physics", "Q2", "orphan", flags=[propose]),
+                   node("c", "Department of Chemistry", "Q3", "orphan", flags=[check4]),
+                   node("b", "Department of Biology", "Q4", "orphan", flags=[propose, "no country"])]
+    rows = {r["node_id"]: r for r in rows_of([d])}
+    assert rows["s"]["stratum"] == "confident" and rows["p"]["stratum"] == "confident"
+    assert rows["c"]["stratum"] == "uncertain" and "Q4 check" in rows["c"]["uncertain_reasons"]
+    assert rows["b"]["stratum"] == "uncertain"                    # another flag still counts
+    assert rows["t"]["stratum"] == "uncertain"                    # the faculty fit is for schools only
+    assert rows["s"]["flags"] == faculty                          # the flag stays visible inside
+
+
+def test_a_new_unit_whose_page_does_not_name_it_is_uncertain():
+    d = university(1, 0, 0, 0)
+    d["nodes"].append(node("x", "Department of Dance", None, "new", on_page="no"))
+    assert rows_of([d])[0]["stratum"] == "uncertain"
+
+
+def test_the_definition_is_recorded_in_pilot_meta(tmp_path):
+    files = []
+    for i in range(12):
+        f = tmp_path / f"u{i}.json"
+        f.write_text(json.dumps(university(i)))
+        files.append(str(f))
+    meta = ap.build(files, 4, tmp_path / "v3", tmp_path / "none.csv",
+                    pages_fn=lambda ids: {}, labels_fn=lambda q, f: {})
+    saved = json.loads((tmp_path / "v3" / "pilot_meta.json").read_text())
+    assert saved["definitions"] == ap.DEFINITIONS and "new" in saved["definitions"]["confident"]
+    assert len(saved["definitions"]["ignored_flags"]) == 2 and meta["problems"] == []
+
+
+def test_many_new_confident_units_still_give_60_rows_with_an_item():
+    docs = []
+    for i in range(12):
+        d = university(i, 4, 10, 0)
+        d["nodes"] += [node(f"w{j}", f"New Dept {j}", None, "new") for j in range(12)]   # confident, no QID
+        docs.append(d)
+    sample = ap.draw(rows_of(docs), 9)
+    assert ap.check(sample) == []
+    conf = [r for r in sample if r["stratum"] == "confident"]
+    assert {r["confident_draw"] for r in conf} <= {"with item (minimum)", "whole pool"}
+    assert any(r["confident_draw"] == "with item (minimum)" for r in conf)
+    assert all(r["pipeline_qid"] for r in conf if r["confident_draw"] == "with item (minimum)")
+    assert all(r["confident_draw"] == "" for r in sample if r["stratum"] == "uncertain")

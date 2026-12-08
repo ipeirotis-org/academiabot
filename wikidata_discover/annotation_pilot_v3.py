@@ -5,11 +5,15 @@ question 2: the Wikidata item), with the v2b instructions (check both the excerp
 Not yet drawn for real: build and test with --test on Caltech and MIT, and draw the real sample
 only after all 12 final files exist.
 
-Strata (50 and 50):
-- confident: alignment linked or orphan, the saved page names the unit, and no flags;
-- uncertain: a flag, or the saved page does not name the unit (or there is none), alignment
-  pending or uncertain, a Q4 "check", or a duplicate or wrong-type proposal
+Strata (50 and 50; Anya's decision of 2026-12-08, also in pilot_meta.json as `definitions`):
+- confident: alignment linked, orphan, or new; the saved page names the unit; and no flags
+  other than the two that do not count (IGNORED_FLAGS): "wrong P31 ... faculty" on a school or
+  college (the week 7 spot check showed that it fits), and a Q4 "propose P749" flag that has a
+  saved page as evidence. A Q4 "check" flag still counts.
+- uncertain: any other flag, or the saved page does not name the unit (or there is none),
+  alignment pending or uncertain, a Q4 "check", or a duplicate or wrong-type proposal
   (results/review/proposals.csv). Each row records its reasons.
+- none: every other unit (not drawn).
 
 Question 2 shows the pipeline's own item (the node's QID) or, on some uncertain rows, an item
 planted to test question 2: a duplicate's other item, a QID removed under Q1, or a candidate
@@ -22,6 +26,9 @@ Draw (one random.Random(seed), in this order; the seed is in pilot_meta.json):
 2. Confident: 50 rows split over the universities in proportion to their pool (D'Hondt), at
    most CONF_CAP from one university. Uncertain: first PLANT_MIN rows from units that have an
    item to plant, then the rest, at most CAP minus the confident rows from one university.
+   Then, within each university's confident rows, first just enough rows with a QID to reach
+   MIN_WITH_ITEM rows with an item in all (new units have none), then the rest from the whole
+   confident pool. `confident_draw` in answers_internal.csv says which, for weighting.
 3. Planted rows take a kind in turn (duplicate, Q1, unchosen candidate), the first one available.
 4. All rows are shuffled and numbered P001 to P100. The stratum is only in answers_internal.csv.
 The program checks the quotas (50/50, cap, at least 60 rows with an item, at least 15 planted)
@@ -66,7 +73,7 @@ SHEET_COLUMNS = ["item_id", "unit_name", "proposed_parent", "source_url", "excer
 INTERNAL_COLUMNS = ["item_id", "university_qid", "university_label", "node_id", "run_id", "node_version",
                     "unit_name", "stratum", "uncertain_reasons", "alignment", "flags", "name_on_page",
                     "page_outcome", "evidence_id", "pipeline_qid", "shown_qid", "shown_item_origin",
-                    "planted_kind", "counts_as_pipeline_error", "expected_Q2"]
+                    "planted_kind", "counts_as_pipeline_error", "expected_Q2", "confident_draw"]
 OLD_TITLE = "# Instructions: checking university units (pilot, 20 items)"
 NEW_TITLE = "# Instructions: checking university units (pilot 3, 100 items)"
 OLD_INTRO = ("center, or a campus. Most rows are units of New York University (NYU); 8 rows are units of\n"
@@ -152,9 +159,37 @@ def plant_options(n: dict, dup_partners: Dict[str, List[str]]) -> Dict[str, str]
     return out
 
 
+# Flags that do not make a unit uncertain (Anya, 2026-12-08).
+_FACULTY_FIT = re.compile(r"^wrong P31 reported: the name says school, P31 says faculty \(")
+_Q4_PROPOSE = re.compile(r"^propose P749 to .*\(the school's saved page https?://\S+ lists ")
+DEFINITIONS = {
+    "confident": "alignment linked, orphan, or new; the saved page names the unit; no flags other than "
+                 "the ignored ones",
+    "ignored_flags": ["wrong P31 ... faculty on a school or college (the week 7 spot check showed it fits)",
+                      "Q4 'propose P749' with a saved page as evidence"],
+    "uncertain": "any other flag (a Q4 'check' counts), or the saved page does not name the unit or there is "
+                 "none, or alignment pending or uncertain, or a duplicate or wrong-type proposal",
+    "min_rows_with_item": "at least 60 rows show a Wikidata item; confident rows with a QID are drawn "
+                          "first, just enough to reach it (confident_draw 'with item (minimum)')",
+    "decided": "Anya, 2026-12-08",
+}
+
+
+def counted_flags(n: dict) -> List[str]:
+    """The flags that make a unit uncertain: all but the two ignored kinds. Pure."""
+    out = []
+    for f in n.get("flags") or []:
+        if _FACULTY_FIT.match(f) and n.get("unit_type") in ("school", "college"):
+            continue
+        if _Q4_PROPOSE.match(f):
+            continue
+        out.append(f)
+    return out
+
+
 def uncertain_reasons(n: dict, proposal_nodes: Dict[str, List[str]], proposal_qids: Dict[str, List[str]]) -> List[str]:
     why = []
-    if n.get("flags"):
+    if counted_flags(n):
         why.append("flagged")
     if name_on_page(n) != "yes":
         why.append(f"page does not name the unit ({name_on_page(n)})")
@@ -191,7 +226,8 @@ def pool(doc: dict, proposals: List[dict]) -> List[dict]:
         if n["node_id"] == "root" or n.get("unit_type") == "university":
             continue
         why = uncertain_reasons(n, p_nodes, p_qids)
-        confident = n.get("alignment") in ("linked", "orphan") and name_on_page(n) == "yes" and not n.get("flags")
+        confident = n.get("alignment") in ("linked", "orphan", "new") and name_on_page(n) == "yes" \
+            and not counted_flags(n)
         stratum = "confident" if confident and not why else ("uncertain" if why else "none")
         pid = (n.get("parent_ids") or ["root"])[0]
         parent = ul if pid == "root" else (by_id.get(pid) or {}).get("name") or pid
@@ -223,7 +259,7 @@ def allocate(avail: Dict[str, int], total: int, cap: Dict[str, int]) -> Dict[str
 
 
 def draw(rows: List[dict], seed: int, n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAIN, cap: int = CAP,
-         conf_cap: int = CONF_CAP, plant_min: int = PLANT_MIN) -> List[dict]:
+         conf_cap: int = CONF_CAP, plant_min: int = PLANT_MIN, min_item: int = MIN_WITH_ITEM) -> List[dict]:
     """The sample, shuffled and numbered, with the item shown for question 2. Pure."""
     rng = random.Random(seed)
     pools: Dict[Tuple[str, str], List[dict]] = {}
@@ -234,7 +270,7 @@ def draw(rows: List[dict], seed: int, n_conf: int = N_CONFIDENT, n_unc: int = N_
             rng.shuffle(p)
             pools[(u, s)] = p
     conf_k = allocate({u: len(pools[(u, "confident")]) for u in unis}, n_conf, {u: conf_cap for u in unis})
-    chosen = [dict(r) for u in unis for r in pools[(u, "confident")][:conf_k[u]]]
+    # Uncertain: planted rows first, then the rest.
     unc_cap = {u: cap - conf_k[u] for u in unis}
     plantable = {u: [r for r in pools[(u, "uncertain")] if r["plant_options"]] for u in unis}
     plant_k = allocate({u: len(plantable[u]) for u in unis}, plant_min, unc_cap)
@@ -244,6 +280,19 @@ def draw(rows: List[dict], seed: int, n_conf: int = N_CONFIDENT, n_unc: int = N_
     rest_k = allocate({u: len(rest[u]) for u in unis}, n_unc - len(planted),
                       {u: unc_cap[u] - plant_k[u] for u in unis})
     others = [dict(r) for u in unis for r in rest[u][:rest_k[u]]]
+    # Confident: enough rows with an item to reach min_item rows with an item in all (a
+    # sub-stratum, recorded on each row), then the rest from the whole confident pool.
+    unc_items = len(planted) + sum(1 for r in others if r["pipeline_qid"])
+    need = max(0, min_item - unc_items)
+    with_item = {u: [r for r in pools[(u, "confident")] if r["pipeline_qid"]] for u in unis}
+    item_k = allocate({u: len(with_item[u]) for u in unis}, need, conf_k)
+    chosen = []
+    for u in unis:
+        first = with_item[u][:item_k[u]]
+        ids = {id(r) for r in first}
+        fill = [r for r in pools[(u, "confident")] if id(r) not in ids][:conf_k[u] - len(first)]
+        chosen += [dict(r, confident_draw="with item (minimum)") for r in first]
+        chosen += [dict(r, confident_draw="whole pool") for r in fill]
     for i, r in enumerate(planted):
         order = PLANT_KINDS[i % 3:] + PLANT_KINDS[:i % 3]
         kind = next(k for k in order if k in r["plant_options"])
@@ -251,6 +300,8 @@ def draw(rows: List[dict], seed: int, n_conf: int = N_CONFIDENT, n_unc: int = N_
     for r in chosen + others:
         q = r["pipeline_qid"]
         r.update(shown_qid=q, shown_item_origin="pipeline" if q else "none", planted_kind="")
+    for r in planted + others:
+        r["confident_draw"] = ""
     sample = chosen + planted + others
     rng.shuffle(sample)
     for i, r in enumerate(sample, 1):
@@ -402,7 +453,7 @@ def build(files: List[str], seed: int, out: Path, proposals_csv: Path, test: boo
         shutil.copyfile(out / "annotation_sheet.csv", out / f"annotation_sheet_{who}.csv")
     write_csv(out / "internal" / "answers_internal.csv", internal, INTERNAL_COLUMNS)
     (out / "INSTRUCTIONS.md").write_text(instructions(TEMPLATE.read_text(encoding="utf-8")), encoding="utf-8")
-    meta = {"seed": seed, "test": test, "files": files, "proposals": str(proposals_csv),
+    meta = {"seed": seed, "test": test, "definitions": DEFINITIONS, "files": files, "proposals": str(proposals_csv),
             "sizes": {"confident": sum(1 for r in sample if r["stratum"] == "confident"),
                       "uncertain": sum(1 for r in sample if r["stratum"] == "uncertain")},
             "cap_per_university": None if test else CAP, "confident_cap_per_university": None if test else CONF_CAP,
