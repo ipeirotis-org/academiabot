@@ -25,6 +25,7 @@ handlers (which catch Exception) cannot turn a miss into a silent difference.
 from __future__ import annotations
 
 import base64
+import re
 import hashlib
 import json
 from pathlib import Path
@@ -37,8 +38,10 @@ KINDS = ("snapshot", "subtree", "unit", "countries", "is_university", "page")
 
 
 def key_of(kind: str, arg) -> str:
-    """File key for one input. QIDs stay readable; anything else is hashed. Pure."""
-    if isinstance(arg, str) and arg.startswith("Q") and arg[1:].isdigit():
+    """File key for one input. QIDs and plain short words ("run", the settings) stay readable;
+    anything else (URLs, lists) is hashed. Recorder.save and Replayer.load both use it, so a
+    saved input is always found under the same name. Pure."""
+    if isinstance(arg, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", arg):
         return arg
     text = json.dumps(sorted(arg) if isinstance(arg, (list, tuple, set)) else arg, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:24]
@@ -68,7 +71,7 @@ class Recorder:
 
     def save(self, kind: str, key: str, value) -> None:
         text = json.dumps(value, ensure_ascii=False, default=str)
-        self.log.save_text(f"replay/{kind}/{key}.json", text, "application/json")
+        self.log.save_text(f"replay/{kind}/{key_of(kind, key)}.json", text, "application/json")
         self.saved += 1
 
     def wrap(self, kind: str, fn: Callable) -> Callable:

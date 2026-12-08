@@ -161,3 +161,24 @@ def test_pages_survive_the_round_trip_byte_for_byte():
                             content_type="text/html", hops=[("u", "1.2.3.4")])
     back = replay.page_from_json(json.loads(json.dumps(replay.page_to_json(r))))
     assert back == r
+
+
+def test_the_saved_settings_are_found_again_by_the_replay(net):
+    """The settings (replay/setup/run.json) are saved and loaded under the same key. Before
+    2026-12-08 the loader hashed "run" and a strict replay of every real run stopped here."""
+    log = run_log.RunLog("r1", "inv1", bucket=net.bucket, bq_client=None, results_dir=net.tmp)
+    settings = {"extract": None, "expand": ["School of Business"], "decide": "choose", "depth": 2, "apply_rules": True}
+    replay.Recorder(log).save("setup", "run", settings)
+    assert any(n.endswith("replay/setup/run.json") for n in net.bucket.objects)
+    rp = replay.Replayer(replay.RunFolder("r1", net.bucket, net.tmp / "none"), strict=True)
+    assert rp.load("setup", "run") == settings
+    assert replay.key_of("page", "https://u.edu/a") != "https://u.edu/a"      # URLs are still hashed
+
+
+def test_a_strict_replay_with_the_modeling_rules_gives_identical_numbers(net, monkeypatch):
+    monkeypatch.setattr(hf, "APPLY_RULES", True)
+    first, s1 = record_run(net)
+    again, s2, sent, _, rp = replay_run(net, monkeypatch)
+    assert sent == [] and rp.misses == []
+    assert view(again) == view(first)
+    assert s2["modeling_rules"] == s1["modeling_rules"]
