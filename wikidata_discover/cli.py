@@ -144,6 +144,7 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
     hierarchy_file.APPLY_RULES = apply_rules
     replay.wire(deps, recorder, replayer)
     replay.strict_guards(bool(replay_run and strict))
+    llm_helpers.cache_write_hooks.append(recorder.upload_one)
     outcome, done = "failed", []
     try:
         for qid in qids:
@@ -166,6 +167,8 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
         outcome = "ok"
     finally:
         replay.strict_guards(False)
+        if recorder.upload_one in llm_helpers.cache_write_hooks:
+            llm_helpers.cache_write_hooks.remove(recorder.upload_one)
         status = log.finish(outcome, {"done": done})
         config.console.print(f"[dim]{run_log.describe(status)}[/dim]")
 

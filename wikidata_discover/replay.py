@@ -81,6 +81,12 @@ class Recorder:
             return value
         return wrapped
 
+    def upload_one(self, path) -> None:
+        """Upload one cache file as soon as it is written (llm_helpers.cache_write_hooks)."""
+        p = Path(path)
+        if p.exists():
+            self.log.save_bytes(f"cache/{p.name}", p.read_bytes(), "application/json")
+
     def upload_cache(self) -> int:
         """Upload every LLM cache file this run touched (answers and meta files)."""
         n = 0

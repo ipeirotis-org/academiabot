@@ -430,6 +430,18 @@ last_judge_call_id = None
 # Cache files read or written since the last reset. A batch runner uses this to
 # upload exactly the cache entries a run depended on, including old ones it reused.
 cache_paths_touched: set = set()
+# Called with the path of every cache file just written (an answer or its meta file).
+# discover --depth 2 uploads each one to the run folder at once (replay.Recorder.upload_one),
+# so a Cloud Run task that stops never loses an answer it paid for (week 8).
+cache_write_hooks: list = []
+
+
+def _after_cache_write(path: Path) -> None:
+    for hook in list(cache_write_hooks):
+        try:
+            hook(path)
+        except Exception as e:  # noqa: BLE001 - an upload problem never stops the run
+            logger.warning("cache write hook failed for %s: %s", path.name, e)
 
 # The provider whose answer the last extract_divisions_best_available() call used
 # (None before any call, or when every provider failed). Recorded per university.
@@ -524,6 +536,7 @@ def _save_cache_meta(key: str, call_id: Optional[str]) -> None:
     _CACHE_DIR.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(meta, indent=2))
     cache_paths_touched.add(path)
+    _after_cache_write(path)
 
 
 def _load_cache_meta(key: str) -> Optional[dict]:
@@ -575,6 +588,7 @@ def _save_cache(key: str, units: List[Dict[str, Any]]) -> None:
     path = _CACHE_DIR / f"{key}.json"
     path.write_text(json.dumps(units, indent=2))
     cache_paths_touched.add(path)
+    _after_cache_write(path)
 
 
 def _parse_json_text(text: str) -> Any:
