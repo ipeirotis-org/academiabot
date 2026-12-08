@@ -9,11 +9,11 @@ def test_rule1_scope_school_in_museum_and_library_out():
     assert mr.scope("Elmer Holmes Bobst Library")[0] == "no"
 
 
-def test_q6_centers_institutes_labs_and_minors_are_out_interpreted():
+def test_q6_centers_institutes_labs_and_minors_are_out_decided_with_panos():
     for name in ("Center for Data Science", "Music and Audio Research Laboratory", "Furman Center",
                  "Institute of Fine Arts", "Minor in Political Science", "Brain Lab"):
         out, why = mr.scope(name)
-        assert out == "no" and "Q6" in why and "to confirm" in why
+        assert out == "no" and "Q6" in why and "Decided with Panos, 2026-12-08" in why and "to confirm" not in why
     # a whole word only: "Labor" is not a lab, "Minority" is not a minor
     assert mr.scope("Department of Labor Studies")[0] == "yes"
     assert mr.scope("Program in Minority Health")[0] == "yes"

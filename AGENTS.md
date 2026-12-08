@@ -846,7 +846,8 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   source page, chained); else separate and flagged. Q2/Q3: every parent link is normal rank,
   no qualifiers (`PARENT_LINK_RULES`). Q4: `school_evidence` and `attached_to_university`
   propose P749 to the school only with a saved page that ties them. Q6: centers, institutes,
-  labs, and minors are out (whole words; "interpreted from Panos's answer, to confirm");
+  labs, and minors are out (whole words; "Decided with Panos, 2026-12-08": Panos confirmed
+  it that day; reasons written before say "interpreted from Panos's answer, to confirm");
   campus links get `optional`. Still open: 10.5, 10.9, 10.10, 10.11. `week7_oddities`
   expects the decided behavior: 47 of 47 on 2026-12-08. `modeling_rules.py` is not yet called by
   `discover`; wiring it in is week 8 or later.

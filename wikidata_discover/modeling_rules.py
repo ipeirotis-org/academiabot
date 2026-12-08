@@ -17,7 +17,7 @@ Decided with Panos, 2026-12-08 (docs/MODELING_RULES.md section 11):
   (school_evidence()); never remove the existing statement.
 - Q5 (9.4): Wikidata duplicates are flagged for a person; we never merge.
 - Q6 (1, 10.7, 10.8): campuses, schools, departments, and degree programs are in; centers,
-  institutes, labs, and minors are out (interpreted from Panos's answer, to confirm); a
+  institutes, labs, and minors are out (Decided with Panos, 2026-12-08: he confirmed it); a
   campus link is optional; study-away sites stay campuses and are not expanded.
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ HELD = "held: rule open"
 RULES: Dict[str, dict] = {
     "1_scope": {"status": "decided", "section": "1"},
     "1_centers": {"status": "decided", "section": "1, 10.7, 11 Q6",
-                  "note": "interpreted from Panos's answer, to confirm"},
+                  "note": "Decided with Panos, 2026-12-08"},
     "2_types": {"status": "decided", "section": "2"},
     "3_department": {"status": "decided", "section": "3"},
     "4_program": {"status": "decided", "section": "4"},
@@ -61,7 +61,9 @@ PARENT_LINK_RULES: Dict[str, dict] = {
     "joint_same_university": {"rank": "normal", "qualifiers": {}},
     "other_university": {"rank": "normal", "qualifiers": {}},
 }
-INTERPRETED = "interpreted from Panos's answer, to confirm"
+# Panos confirmed the Q6 scope on 2026-12-08. Files written before then say "interpreted from
+# Panos's answer, to confirm" in their reasons: the rule is the same, only the wording changed.
+DECIDED_Q6 = "Decided with Panos, 2026-12-08"
 
 TYPES = ("school", "campus", "department", "program", "center", "office", "other")
 
@@ -127,7 +129,7 @@ def scope(name: str, p31: Iterable[str] = (), university_name: str = "",
             rule = "6" if kind == "office" else "1"
             return "no", f"out of scope: {kind} (rule {rule})"
     if _CENTER_RE.search(n):
-        return "no", f"out of scope: center, institute, lab, or minor (rule 1, Q6; {INTERPRETED})"
+        return "no", f"out of scope: center, institute, lab, or minor (rule 1, Q6; {DECIDED_Q6})"
     return "yes", "school, campus, department, or program (rule 1)"
 
 

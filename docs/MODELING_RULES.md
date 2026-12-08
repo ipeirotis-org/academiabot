@@ -14,7 +14,7 @@ sheet, and the export follow them. Each rule has one real example from weeks 1 t
 Schools, campuses, departments, and degree programs are in scope. Each one has its own type.
 
 Offices, museums, and libraries are out of scope. Centers, institutes, labs, and minors are
-out of scope too (section 11, Q6; interpreted from Panos's answer, to confirm).
+out of scope too (section 11, Q6; Decided with Panos, 2026-12-08).
 
 Examples:
 
@@ -23,8 +23,8 @@ Examples:
 - Out of scope: the Grey Art Gallery (Q16972698) is a museum of NYU. The Elmer Holmes Bobst Library
   (Q3051566) is a library of NYU. Both are direct units of NYU in the week 3 snapshot.
 
-**Decided 2026-12-08 (section 11, Q6), interpreted from Panos's answer, to confirm:**
-centers, institutes, labs, and minors are out of scope. A unit that the LLM typed school or
+**Decided with Panos, 2026-12-08 (section 11, Q6):** centers, institutes, labs, and minors
+are out of scope. A unit that the LLM typed school or
 department stays in, even when its name says "institute" (the Institute of Fine Arts). It
 gets a flag for a person. Examples from check 1:
 
@@ -324,9 +324,12 @@ Science" at NYU Abu Dhabi, and NYU's 13 study-away sites.
 - Campuses, schools, and degree programs are in scope. Departments stay in scope.
 - Campuses are not a focus. A link to a campus is optional (`optional` on the parent link).
 - Study-away sites stay campuses. Their children are not looked up.
-- Centers, institutes, labs, and minors are out of scope. Panos did not name them, so we
-  treat them as out. **Interpreted from Panos's answer, to confirm.** A unit typed school or
-  department stays in, with a flag, even when its name says "institute" or "center".
+- Centers, institutes, labs, and minors are out of scope. **Decided with Panos,
+  2026-12-08.** Reason: they are not one of the levels that Panos wants on Wikidata
+  (university, school or campus, department, degree program). Panos confirmed this on
+  2026-12-08; before that, the rule said "interpreted from Panos's answer, to confirm". A
+  unit typed school or department stays in, with a flag, even when its name says
+  "institute" or "center".
 
 **Reason.** Panos named the levels that he wants on Wikidata. The other kinds can come back
 when he confirms.
