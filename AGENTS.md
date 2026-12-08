@@ -840,7 +840,15 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   Rank and qualifiers of a parent link come from `PARENT_LINK_RULES` (kinds `single`,
   `joint_same_university`, `other_university`); every entry is HELD until Panos decides, and
   filling the table is the only change needed. "faculty" is its own name type, so a "College
-  of ..." typed as faculty is reported (rule 9.5). `modeling_rules.py` is not yet called by
+  of ..." typed as faculty is reported (rule 9.5).
+- Panos decided Q1 to Q6 on 2026-12-08 (`docs/MODELING_RULES.md` section 11). Q1: nodes on
+  one QID are one node only when the evidence agrees (`evidence_components`: same website or
+  source page, chained); else separate and flagged. Q2/Q3: every parent link is normal rank,
+  no qualifiers (`PARENT_LINK_RULES`). Q4: `school_evidence` and `attached_to_university`
+  propose P749 to the school only with a saved page that ties them. Q6: centers, institutes,
+  labs, and minors are out (whole words; "interpreted from Panos's answer, to confirm");
+  campus links get `optional`. Still open: 10.5, 10.9, 10.10, 10.11. `week7_oddities`
+  expects the decided behavior: 47 of 47 on 2026-12-08. `modeling_rules.py` is not yet called by
   `discover`; wiring it in is week 8 or later.
 - Week 7 check: `python -m wikidata_discover.scripts.week7_oddities` reads the saved week 6
   replay run (`discover-20261118T192056Z-01d646`, its hierarchy file and its snapshot in the

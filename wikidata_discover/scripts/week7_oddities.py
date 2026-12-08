@@ -45,13 +45,13 @@ def row(case, item, rule, expected, actual, week6):
 
 def furman(nodes: List[dict], by_id: Dict[str, dict]) -> dict:
     group = nodes_with_qid(nodes, "Q594306")
-    joined = mr.join_units(group)
-    parents = " + ".join(by_id[p]["name"] if p in by_id else p for p in joined["parent_ids"])
-    ranks = " / ".join(l["rank"] for l in joined["parent_links"])
-    return row("Furman Center (Q594306)", "", "10.1 (open)",
-               "one node; parents Robert F. Wagner Graduate School of Public Service + School of Law; "
-               f"link ranks {mr.HELD} / {mr.HELD}",
-               f"one node; parents {parents}; link ranks {ranks}",
+    out = "; ".join(sorted({mr.scope(n["name"])[0] for n in group}))
+    comps = mr.evidence_components(group)
+    return row("Furman Center (Q594306)", "", "1, 10.1, 10.3 (decided 2026-12-08: Q1; Q6 centers out, "
+               "interpreted from Panos's answer, to confirm)",
+               "scope no; the 2 nodes share no website or source page: 2 separate units (Q1)",
+               f"scope {out}; the {len(group)} nodes share no website or source page: {len(comps)} separate units (Q1)"
+               if len(comps) > 1 else f"scope {out}; one unit",
                f"{len(group)} nodes ({', '.join(n['node_id'] for n in group)}), QID removed")
 
 
@@ -60,9 +60,9 @@ def shanghai(by_id: Dict[str, dict]) -> dict:
     links = mr.parent_links_for(n["parent_ids"])
     kinds = ", ".join(f"{l['parent_id']}: {l['kind']} ({l['rank']})" for l in links)
     country, _ = mr.campus_country(n.get("country"))
-    return row("NYU Shanghai (Q13652966)", "", "5, 10.4 (open)",
-               f"parents New York University + East China Normal University; root: joint_same_university ({mr.HELD}), "
-               f"Q2034790/root: other_university ({mr.HELD}); country China from https://shanghai.nyu.edu/",
+    return row("NYU Shanghai (Q13652966)", "", "5, 10.4 (decided 2026-12-08: Q3)",
+               "parents New York University + East China Normal University; root: joint_same_university (normal), "
+               "Q2034790/root: other_university (normal); country China from https://shanghai.nyu.edu/",
                f"parents {' + '.join(p['name'] for p in n['parents_shown'])}; {kinds}; "
                f"country {country['label'] if country else None} from {country['source'] if country else None}",
                f"parent_ids {n['parent_ids']}, both links rank normal, alignment {n['alignment']}")
@@ -72,26 +72,34 @@ def fas_repeats(nodes: List[dict], by_id: Dict[str, dict]) -> List[dict]:
     rows = []
     for qid, label in (("Q3339065", "College of Arts and Science"), ("Q3339068", "Graduate School of Arts and Science")):
         group = nodes_with_qid(nodes, qid)
-        same = all(mr.same_unit(dict(group[0], qid=qid), dict(g, qid=qid))[0] for g in group[1:])
+        same = len(mr.evidence_components(group)) == 1
         joined = mr.join_units(group)
         parents = " + ".join(by_id[p]["name"] if p in by_id else "New York University" for p in joined["parent_ids"])
-        rows.append(row("Faculty of Arts and Science repeats", f"{label} ({qid})", "9.4 same QID, 10.5 (open)",
-                        f"one unit; parents New York University + New York University Faculty of Arts and Science; "
-                        f"which parent is kept: {mr.HELD}",
-                        f"{'one unit' if same else 'separate'}; parents {parents}; which parent is kept: {mr.HELD}",
+        rows.append(row("Faculty of Arts and Science repeats", f"{label} ({qid})", "10.3 (decided 2026-12-08: Q1)",
+                        "one unit; parents New York University + New York University Faculty of Arts and Science "
+                        "(both kept)",
+                        f"{'one unit' if same else 'separate'}; parents {parents} (both kept)",
                         f"{len(group)} nodes ({', '.join(n['node_id'] for n in group)}), QID removed"))
     # Departments repeated under the College, the Graduate School, and the Faculty.
     fas_side = {"n00001", "n00002", "n00071", "n00524", "n00525"}
     qids: Dict[str, List[str]] = {}
     for n in nodes:
         q = removed_qid(n)
-        if q and set(n.get("parent_ids") or []) & fas_side:
+        # Wikidata-only nodes merge into the LLM node as before; Q1 compares the LLM nodes.
+        if q and set(n.get("parent_ids") or []) & fas_side and n.get("origin") != "snapshot":
             qids.setdefault(q, []).append(n["node_id"])
     repeated = {q: ids for q, ids in qids.items() if len(ids) > 1}
+    one = sum(1 for q, ids in repeated.items()
+              if len(mr.evidence_components([by_id[i] for i in ids])) == 1)
     rows.append(row("Faculty of Arts and Science repeats", f"departments under 2 or more of the College, "
-                    f"the Graduate School, and the Faculty ({len(repeated)} QIDs)", "9.4 same QID, 10.5 (open)",
-                    f"one unit per QID ({len(repeated)} units); parent: {mr.HELD}",
-                    f"one unit per QID ({len(repeated)} units); parent: {mr.HELD}",
+                    f"the Graduate School, and the Faculty ({len(repeated)} QIDs)", "10.3 (decided 2026-12-08: Q1)",
+                    f"one unit per QID ({len(repeated) - 1} units), each with every parent; "
+                    "1 QIDs split by disagreeing evidence (Q142065736 Museum Studies)",
+                    f"one unit per QID ({one} units), each with every parent"
+                    + (f"; {len(repeated) - one} QIDs split by disagreeing evidence ("
+                       + ", ".join(f"{q} {by_id[ids[0]]['name']}" for q, ids in repeated.items()
+                                   if len(mr.evidence_components([by_id[i] for i in ids])) > 1) + ")"
+                       if one < len(repeated) else ""),
                     f"{sum(len(v) for v in repeated.values())} nodes"))
     return rows
 
@@ -99,7 +107,7 @@ def fas_repeats(nodes: List[dict], by_id: Dict[str, dict]) -> List[dict]:
 def tandon_math(by_id: Dict[str, dict]) -> dict:
     tandon, courant = by_id["n00467"], by_id["n00051"]
     same, why = mr.same_unit(dict(tandon, qid=None), courant)
-    return row("Tandon vs. Courant Mathematics", "n00467 (Tandon) vs. Q101027501", "9.1 (proposed)",
+    return row("Tandon vs. Courant Mathematics", "n00467 (Tandon) vs. Q101027501", "9.1 (decided 2026-12-08: Q1)",
                "separate units; Tandon's node does not take Q101027501; pair flagged for a person (the Tandon "
                "page says the Courant department is 'the math department for both')",
                f"{'one unit' if same else 'separate units'}; Tandon's node does not take Q101027501; pair flagged "
@@ -115,16 +123,24 @@ def attached(snap: dict, hierarchy: dict, by_id: Dict[str, dict]) -> List[dict]:
         parents = [p["parent"] for p in u["parents"]]
         if not any("department" in (p.get("label") or "") for p in u["P31"]):
             continue
-        why = mr.attached_to_university(parents, "Q49210", "department")
+        in_file = [n for n in hierarchy["nodes"] if (n.get("qid") or removed_qid(n)) == q]
+        schools = sorted({by_id[p]["name"] for n in in_file for p in n["parent_ids"]
+                          if p in by_id and by_id[p].get("unit_type") == "school"})
+        school = schools[0] if len(schools) == 1 else None
+        # The saved week 6 file keeps no page text, so no school link has evidence here:
+        # the decided rule then proposes nothing and asks a person to check.
+        why = mr.attached_to_university(parents, "Q49210", "department", school, None)
         if not why:
             continue
-        in_file = [n for n in hierarchy["nodes"] if (n.get("qid") or removed_qid(n)) == q]
         where = "; ".join(f"{n['node_id']} under {', '.join(by_id[p]['name'] if p in by_id else 'NYU' for p in n['parent_ids'])}"
                           for n in in_file) or (f"merged into '{merged[q]}'" if q in merged else "not in the file")
         school_parent = [p for p in parents if p != "Q49210"]
-        rows.append(row("Department attached to NYU", f"{u['label']} ({q})", "10.6 (open)",
-                        f"{mr.HELD}: a department attached to the university, not to its school (question 10.6)",
-                        why,
+        expected = ("check: Wikidata attaches this department to the university; no saved page ties it to "
+                    f"{school}, so no P749 to the school is proposed (rule 10.6, Q4)") if school else (
+                    "check: Wikidata attaches this department to the university and no school is known; "
+                    "nothing is proposed (rule 10.6, Q4)")
+        rows.append(row("Department attached to NYU", f"{u['label']} ({q})", "10.6 (decided 2026-12-08: Q4)",
+                        expected, why,
                         where + (f"; other Wikidata parents {school_parent}" if school_parent else "")))
     return rows
 
