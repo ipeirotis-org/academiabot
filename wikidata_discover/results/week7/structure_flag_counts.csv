@@ -1,0 +1,8 @@
+flag,status,total,nyu-week6,snapshot-us-tier1,a1
+duplicate_items,flag,129,0,128,1
+same_name_as_university,flag,18,0,16,2
+no_label_no_p31,flag,193,0,1,192
+p31_contradicts_name,candidates for review,2344,20,2311,13
+attached_to_university,candidates for review,5426,0,5426,0
+several_parents,flag,38,38,0,0
+similar_name_other_type,flag,5,0,5,0

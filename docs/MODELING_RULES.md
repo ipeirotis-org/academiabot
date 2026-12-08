@@ -1,6 +1,9 @@
 # Modeling rules
 
-**Status: Proposed by Anya, 2026-10-29.** A rule marked **Open** has no decision yet.
+**Status: Proposed by Anya, 2026-10-29; sections 9 and 10 added 2026-11-30; section 11
+(decisions with Panos) added 2026-12-08.** A rule marked **Open** has no decision yet. Panos
+decided questions 10.1, 10.3, 10.4, 10.6, 10.7, 10.8, and 10.12, and rules 9.1 and 9.4, on
+2026-12-08. Section 11 has each decision. Rules 9.2, 9.3, and 9.5 are still proposals.
 
 These rules say which units go into a hierarchy, and with which type. The code, the review
 sheet, and the export follow them. Each rule has one real example from weeks 1 to 4. A
@@ -10,7 +13,8 @@ sheet, and the export follow them. Each rule has one real example from weeks 1 t
 
 Schools, campuses, departments, and degree programs are in scope. Each one has its own type.
 
-Offices, museums, and libraries are out of scope.
+Offices, museums, and libraries are out of scope. Centers, institutes, labs, and minors are
+out of scope too (section 11, Q6; Decided with Panos, 2026-12-08).
 
 Examples:
 
@@ -19,9 +23,10 @@ Examples:
 - Out of scope: the Grey Art Gallery (Q16972698) is a museum of NYU. The Elmer Holmes Bobst Library
   (Q3051566) is a library of NYU. Both are direct units of NYU in the week 3 snapshot.
 
-**Open (ask Panos):** are centers, institutes, and labs in scope, and should each of these
-three get its own type? Until this is decided, the sub-unit step gives each center
-`in_scope` "check". Examples from check 1:
+**Decided with Panos, 2026-12-08 (section 11, Q6):** centers, institutes, labs, and minors
+are out of scope. A unit that the LLM typed school or
+department stays in, even when its name says "institute" (the Institute of Fine Arts). It
+gets a flag for a person. Examples from check 1:
 
 - Courant's Center for Data Science has its own faculty and grants degrees. Shuo's ground
   truth lists it as a department. The LLM typed it "center".
@@ -110,9 +115,8 @@ is the main reason why Stanford's gap in the week 3 gap report is -1,219.
 
 ## 8. Open questions
 
-- **Open: a unit with parents in two universities.** Example: NYU Shanghai has P749 to NYU
-  and also to East China Normal University. It is not decided which tree owns it, or
-  which rank and qualifiers each P749 gets.
+- **Decided 2026-12-08 (section 11, Q3): a unit with parents in two universities.** Example:
+  NYU Shanghai has P749 to NYU and also to East China Normal University. Both parents stay.
 - **Open: renamed units.** Example: Penn State's graduate school is now the "J. Jeffrey and
   Ann Marie Fox Graduate School". Wikidata has it under the old name, "Penn State Graduate
   School" (Q15265896), with no P749 or P361 to Penn State. The week 3 check 4 sample found
@@ -124,3 +128,210 @@ is the main reason why Stanford's gap in the week 3 gap report is -1,219.
   and to Shanghai Jiao Tong University (Q525169). The week 3 snapshot `snapshot-us-tier1`
   has it, and week 3 check 3 found it. It is the only label with this typo in the 1,519
   snapshots.
+
+## 9. Proposed decisions (Proposed by Anya, to confirm with Panos)
+
+These five rules are proposals. The code follows them until Panos confirms or changes them.
+Each one is marked "Proposed by Anya, to confirm with Panos" (2026-11-30).
+
+### 9.1 Same name, different schools: Tandon and Courant Mathematics
+
+**Decided with Panos, 2026-12-08 (section 11, Q1).** The two stay separate and flagged. Tandon's Department of Mathematics and the Arts
+and Science (Courant) Department of Mathematics (Q101027501) are separate units, unless a page
+shows that they are one unit.
+
+Reason: two schools can each have a department with the same name (rule 10.2). The Tandon page
+engineering.nyu.edu/academics/departments says: "The Courant Department of Mathematics is the
+math department for both the Faculty of Arts and Science and the Tandon School of Engineering."
+That sentence says one department serves both schools. If Panos accepts the page as proof,
+Mathematics becomes one joint unit with two parents (rule 10.1). Until then, the code keeps
+them separate and flags the pair for a person. In the annotation pilot (P16), both annotators
+answered `unclear` for Tandon as the parent.
+
+### 9.2 The unit is the university: Alaska Bible College
+
+**Proposed by Anya, to confirm with Panos.** When a proposed unit is the university itself,
+leave it out of the hierarchy, with the reason in the file's `left_out`.
+
+Reason: a unit cannot be part of itself. In the A1 sample (A1-045), the unit "Alaska Bible
+College" is the university Alaska Bible College (Q4708506), with the same website.
+
+### 9.3 Same name, different types: Constantin College and Eugene Constantin Campus
+
+**Proposed by Anya, to confirm with Panos.** Constantin College (a college of the University of
+Dallas) and the Eugene Constantin Campus (its Rome campus, udallas.edu/rome) are two separate
+units: one school and one campus.
+
+Reason: a campus is a place and a college is an academic unit (rule 5). A shared name does not
+make them one unit. In the A1 sample (A1-114), the search found the college, not the campus.
+
+### 9.4 Two Wikidata items for one unit: UAMS College of Medicine
+
+**Decided with Panos, 2026-12-08 (section 11, Q5).** When Wikidata has two items for one unit, flag the
+pair for a person. Never merge the items, and never write to Wikidata.
+
+In our data, both QIDs lead to one node. The canonical QID is used for matching, joins, and
+counts. The other QID stays in `wikidata_duplicates`. The canonical QID is the item with a
+Wikipedia sitelink, then the item with more statements, then the lower Q-number. A pair counts
+as one unit only with evidence: the same parent and the same location or website, or a shared
+ISNI (P213), Ringgold (P3500), or ROR (P6782) id. A shared name is never enough. A college is
+never paired with its university or with a hospital.
+
+Reason: a merge on Wikidata is a decision for a person. Example: the University of Arkansas
+for Medical Sciences College of Medicine has two items, Q7863741 and Q101024194 (A1-134).
+Q7863741 is the older item and is the proposed canonical QID.
+
+### 9.5 Wrong P31 on Wikidata
+
+**Proposed by Anya, to confirm with Panos.** Take the unit type from the name and the page, not
+from P31. Report a wrong P31 in the structure check. Do not fix it.
+
+Reason: Wikidata types are often wrong. Examples: the College of Natural and Agricultural
+Sciences at UC Riverside (Q101028421, A1-141) is typed as a faculty; "New York University
+Department of Accounting" is typed as a business school (week 5).
+
+## 10. Open questions for Panos
+
+Each question has a real case. The code gives every open case below the result "held: rule
+open", so a person decides, until Panos sets the rule. Questions 1, 3, 4, 6, 7, 8, and 12
+were decided on 2026-12-08: section 11 has the decisions.
+
+1. **Joint unit in one university.** *Decided 2026-12-08: section 11, Q2.* The Furman Center (Q594306) has P749 to Wagner and P355
+   from the Law School. Is it one unit with two P749 parents? Which rank does each link get
+   (both normal?), and which qualifiers?
+2. **Same-name departments.** Proposed default, already in the code: departments with the
+   same name under different parents are separate units, unless they share a QID or a
+   website. Confirm.
+3. **One department under several parents.** *Decided 2026-12-08: section 11, Q1.* Computer Science is in the NYU tree under 4
+   parents. Is it one unit with several parents, or several units?
+4. **A unit with parents in two universities.** *Decided 2026-12-08: section 11, Q3.* NYU Shanghai has P749 to NYU and to East China
+   Normal University (Q2034790). Which register owns it? Which rank and qualifiers does each
+   link get? No saved page names East China Normal University: is the Wikidata statement
+   enough evidence for that link?
+5. **The Faculty of Arts and Science.** Q107684046 contains the College of Arts and Science and
+   the Graduate School of Arts and Science, which also sit directly under NYU. Is the Faculty
+   a level of the tree? Which parent does the College get?
+6. **Departments attached to the university.** *Decided 2026-12-08: section 11, Q4.* 33 Wikidata items, such as "New York University
+   Department of Accounting", hang directly under NYU and not under their school. Do we add
+   P749 to the school? What happens to the existing link to NYU? (We never remove statements.)
+7. **Centers, institutes, labs, and minors** *Decided 2026-12-08: section 11, Q6.* (rule 1): in scope, and with which type? Cases:
+   Courant's Center for Data Science, the Furman Center, a minor such as "Political Science"
+   at NYU Abu Dhabi.
+8. **Study-away sites.** *Decided 2026-12-08: section 11, Q6.* NYU has 13 (for example NYU Florence). Are they campuses in scope?
+   Do they get P749? Today their children are not looked up.
+9. **Renamed units** (section 8): which name becomes the label, and does the old name become
+   an alias?
+10. **Typos on Wikidata** (section 8): match through, report, or fix?
+11. **Department or program** (rule 4): how to decide when the page does not say.
+12. **Rank and qualifiers of a single-parent link.** *Decided 2026-12-08: section 11, Q2.* Preferred or normal? Any qualifiers, such
+    as start time (P580)?
+13. **Hand-labeled duplicate without shared evidence: is a person's judgment enough to suggest
+    a merge?** Case: the UAMS College of Medicine has two items, Q7863741 ("UAMS College of
+    Medicine", medical school, website medicine.uams.edu, Little Rock, 1 sitelink) and
+    Q101024194 ("University of Arkansas for Medical Sciences College of Medicine", faculty,
+    ISNI 0000000403925148, Ringgold 155638). Both are P361 of the university (Q941298); neither
+    has P749 or P276. They share no website, location, ISNI, or Ringgold id, so rule 9.4 does
+    not suggest a merge, although Anya labeled them as one unit in the A1 sample (A1-134).
+
+## 11. Decisions with Panos (2026-12-08)
+
+Panos decided these questions on 2026-12-08. `modeling_rules.py` follows them, and
+`discover --depth 2 --apply-rules` applies them inside the run.
+
+### Q1. One department under several parents (questions 10.3 and 10.2, rule 9.1)
+
+**Case.** In the week 6 NYU file, 97 nodes were "uncertain". Each one shared a QID with
+another node, so the code removed the QID. Example: Computer Science (Q101027490) sat under
+the College of Arts and Science, the Graduate School of Arts and Science, the Faculty of Arts
+and Science, and Courant.
+
+**Decision.** A department under several parents is one node with several parents. Nodes
+that share a QID become one node only when the evidence agrees: the same website or the same
+source page. A chain counts: when A and B share a website, and B and C share a source page,
+all three are one node. Nodes whose evidence does not agree stay separate. They lose the QID
+and get a flag, and a person decides. Tandon's and Courant's Departments of Mathematics stay
+separate: their websites and source pages differ.
+
+**Reason.** A shared QID can come from a wrong alignment choice. A shared website or source
+page is independent evidence that the nodes are one unit.
+
+Decided with Panos, 2026-12-08.
+
+### Q2. Joint units and the rank of every parent link (questions 10.1 and 10.12)
+
+**Case.** The Furman Center (Q594306) has P749 to Wagner and P355 from the Law School.
+
+**Decision.** Write one P749 to each parent, with normal rank and no qualifiers. A link to a
+single parent also gets normal rank and no qualifiers.
+
+**Reason.** Panos said that any link is acceptable when the unit is linked. Normal rank and
+no qualifiers is the simplest form that QuickStatements can write.
+
+Decided with Panos, 2026-12-08.
+
+### Q3. Parents in two universities (question 10.4)
+
+**Case.** NYU Shanghai has P749 to NYU and to East China Normal University (Q2034790).
+
+**Decision.** A unit can have parents in two universities. NYU Shanghai keeps both. Each link
+is a normal P749 (Q2). Page metadata counts as evidence: the page title, the meta
+description, and the og tags (og:title, og:description, og:site_name). The name check reads
+them as well as the visible text.
+
+**Reason.** Some pages name the unit or its parent only in the metadata. The saved page text
+and its hash do not change, so node versions stay the same.
+
+Decided with Panos, 2026-12-08.
+
+### Q4. Departments attached to the university (question 10.6)
+
+**Case.** 41 Wikidata department items, such as "New York University Department of
+Accounting", have P749 to NYU and not to their school.
+
+**Decision.** Propose a P749 to the school only when the evidence shows that the department
+belongs to that school. One of these is enough:
+
+1. A saved page of the school lists the department. The page is the school's source page, or
+   a page under the school's website, and the department's name is on it.
+2. The department's own page (a page under its website) names the school.
+
+A page that only belongs to the school because it is on the university's home site (the
+school's website is the university's website) does not count. Without such a page, propose
+nothing, and flag the unit for a person. Never remove the existing P749 to the university.
+
+**Reason.** A unit that the LLM placed under a school is not proof by itself. We never
+remove statements from Wikidata.
+
+Decided with Panos, 2026-12-08.
+
+### Q5. Wikidata duplicates (rule 9.4)
+
+**Case.** The UAMS College of Medicine has two items, Q7863741 and Q101024194.
+
+**Decision.** Flag the pair for a person to review. We never merge items on Wikidata.
+
+**Reason.** A merge on Wikidata is a decision for a person.
+
+Decided with Panos, 2026-12-08.
+
+### Q6. Scope (rule 1, questions 10.7 and 10.8)
+
+**Case.** Courant's Center for Data Science, the Furman Center, a minor such as "Political
+Science" at NYU Abu Dhabi, and NYU's 13 study-away sites.
+
+**Decision.**
+
+- Campuses, schools, and degree programs are in scope. Departments stay in scope.
+- Campuses are not a focus. A link to a campus is optional (`optional` on the parent link).
+- Study-away sites stay campuses. Their children are not looked up.
+- Centers, institutes, labs, and minors are out of scope. **Decided with Panos,
+  2026-12-08.** Reason: they are not one of the levels that Panos wants on Wikidata
+  (university, school or campus, department, degree program). Panos confirmed this on
+  2026-12-08; before that, the rule said "interpreted from Panos's answer, to confirm". A
+  unit typed school or department stays in, with a flag, even when its name says
+  "institute" or "center".
+
+**Reason.** Panos named the levels that he wants on Wikidata. The other kinds can come back
+when he confirms.
+
+Decided with Panos, 2026-12-08.
