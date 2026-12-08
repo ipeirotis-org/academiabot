@@ -938,6 +938,17 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   website or source page: Courant vs. CAS Computer Science and Mathematics, Tandon
   Mathematics, Grossman vs. Long Island departments, Tisch vs. CAS Cinema Studies,
   Steinhardt vs. FAS Music, Museum Studies, ISAW).
+- Caltech pilot (week 8, 2026-12-08): `discover Q161562 --depth 2 --apply-rules` (Anthropic,
+  search on, 3 samples, union) is run `discover-20261208T064358Z-9fd4e1`: 56 nodes, 70 min,
+  about $8 (Opus extraction $6.85, about $0.97 web search, gpt-4o decisions $0.20). Anya
+  recounted its summary row by hand: every field matches (week 8 check 1). Strict replay
+  `discover-20261208T115249Z-e61309` (4 min): every node and node_version identical. The six
+  divisions are not on Wikidata (checked by hand), so "new" is right. After the article
+  filter and the extended Q6: non-strict replay `discover-20261208T120653Z-e39249` (95 min,
+  most of it 429 waits; $0.14, gpt-4o only): 43 nodes, 13 observatories, facilities, and
+  shops left out, Electrical Engineering new instead of the article Q138318146. 10 of the
+  pilot's 56 nodes cite a saved page that does not name them (name_on_page "no"): the six
+  divisions cite caltech.edu/about/at-a-glance.
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
