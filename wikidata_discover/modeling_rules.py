@@ -74,6 +74,9 @@ OUT_OF_SCOPE_WORDS = {
 CENTER_WORDS = ("center", "centre", "centers", "centres", "institute", "institutes", "laboratory",
                 "laboratories", "lab", "labs", "minor")
 _CENTER_RE = re.compile(r"\b(" + "|".join(CENTER_WORDS) + r")\b")
+# A field of study named after an out-of-scope kind is not that kind ("Museum Studies" is a program).
+OUT_OF_SCOPE_FIELDS = ("museum studies", "library science", "library and information science",
+                       "information and library science", "gallery studies")
 CHAIR_P31 = {"Q1363750"}  # chair (professorship)
 
 # Words in a name that give the type (rule 9.5: the name and the page decide, not P31).
@@ -118,6 +121,8 @@ def scope(name: str, p31: Iterable[str] = (), university_name: str = "",
     if set(p31) & CHAIR_P31:
         return "no", "endowed chair: a position, not a unit (rule 7)"
     for kind, words in OUT_OF_SCOPE_WORDS.items():
+        if kind != "office" and any(f in n for f in OUT_OF_SCOPE_FIELDS):
+            continue
         if any(w in n for w in words):
             rule = "6" if kind == "office" else "1"
             return "no", f"out of scope: {kind} (rule {rule})"

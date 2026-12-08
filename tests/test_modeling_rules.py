@@ -210,3 +210,9 @@ def test_every_rule_has_a_status():
             "10_4_two_universities", "10_6_attached_to_university", "10_8_study_away"} <= decided
     assert {k for k, r in mr.RULES.items() if r["status"] == "open"} == {
         "4_program_unclear", "8_renamed", "8_typo", "10_5_faculty_level"}
+
+
+def test_a_field_of_study_named_after_a_museum_or_library_is_in_scope():
+    assert mr.scope("Museum Studies")[0] == "yes"
+    assert mr.scope("School of Library and Information Science")[0] == "yes"
+    assert mr.scope("Grey Art Gallery")[0] == "no"
