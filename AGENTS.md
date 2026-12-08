@@ -966,6 +966,9 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   with the cache and searches of all its earlier runs. Set it for one execution only:
   `gcloud run jobs execute academiabot-discover --region=us-east1 --tasks=1 --update-env-vars=RERUN_QIDS=Q49108`.
   A replay (`--replay`) cannot replace a final file: it writes only to `results/runs/<run>/`.
+  The cost cap is $400 since 2026-12-08 (`DEFAULT_CAP_USD`, and `CAP_USD` in the deploy script;
+  Anya raised it from $250). It is a safety limit against runaway cost only, not a budget. Every
+  progress line still logs the running total (`total_usd`; "cost so far" in `why`).
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping

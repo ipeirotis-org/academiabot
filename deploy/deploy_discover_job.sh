@@ -32,7 +32,9 @@ JOB_NAME=${JOB_NAME:-week8-12}
 QIDS=${QIDS:-Q49108,Q41506,Q131252,Q1068752,Q168756,Q579968,Q49088,Q49213,Q230492,Q49210,Q762266}
 # The Caltech pilot and its rerun count toward the cost cap.
 BASE_RUNS=${BASE_RUNS:-discover-20261208T064358Z-9fd4e1,discover-20261208T120653Z-e39249}
-CAP_USD=${CAP_USD:-250}
+# A safety limit against runaway cost only (raised from 250 on 2026-12-08); keep in step with
+# DEFAULT_CAP_USD in wikidata_discover/cloud/discover_job.py.
+CAP_USD=${CAP_USD:-400}
 DISCOVER_ARGS=${DISCOVER_ARGS:---depth 2 --apply-rules}
 NTASKS=$(echo "$QIDS" | tr ',' '\n' | grep -c .)
 

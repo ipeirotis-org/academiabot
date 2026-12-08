@@ -86,3 +86,13 @@ def test_a_rerun_runs_a_done_university_once_per_code_version_and_reuses_every_e
     done_again = progress + [{"qid": "Q1", "event": "done", "run_id": "discover-b", "git_commit": "new"}]
     assert not dj.wants_rerun("Q1", done_again, ["Q1"], "new")                    # never a third time
     assert not dj.wants_rerun("Q2", progress, ["Q1"], "new")
+
+
+def test_the_cap_is_400_in_the_job_and_the_deploy_script():
+    import re
+    from pathlib import Path
+    assert dj.DEFAULT_CAP_USD == 400
+    script = (Path(__file__).resolve().parents[1] / "deploy" / "deploy_discover_job.sh").read_text()
+    assert re.search(r"^CAP_USD=\$\{CAP_USD:-400\}$", script, re.M)
+    assert dj.plan_task("Q2", [], 380, 25, dj.DEFAULT_CAP_USD)[0] == "stop"
+    assert dj.plan_task("Q2", [], 240, 25, dj.DEFAULT_CAP_USD)[0] == "run"     # stopped at $250 before

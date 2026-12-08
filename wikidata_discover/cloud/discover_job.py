@@ -20,7 +20,7 @@ A finished run saves everything a strict replay needs (cli.discover_depth2_with_
 Keys come from Secret Manager at run time (config.load_api_keys); the job image is the
 public python image and the code is a tarball in the bucket (deploy/deploy_discover_job.sh).
 
-Environment: JOB_NAME, QIDS (comma list), CAP_USD (250), BASE_RUNS (comma list),
+Environment: JOB_NAME, QIDS (comma list), CAP_USD (DEFAULT_CAP_USD, 400: a safety limit against runaway cost, not a budget), BASE_RUNS (comma list),
 DISCOVER_ARGS ("--depth 2 --apply-rules"), CLOUD_RUN_TASK_INDEX, CLOUD_RUN_TASK_ATTEMPT,
 CLOUD_RUN_EXECUTION, GIT_COMMIT, RERUN_QIDS (optional: run these done QIDs again once with
 this code version, reusing the cache and searches of all their earlier runs).
@@ -52,6 +52,9 @@ WEB_SEARCH_USD_PER_EXTRACT = 97 / 21 * 0.01
 USD_PER_EXTRACT_CALL = (6.85 + 0.97) / 21
 USD_DECISIONS_PER_SCHOOL = 0.20 / 6
 ESTIMATE_MARGIN = 1.3
+# The cost cap (2026-12-08: raised from $250 to $400 by Anya). A safety limit against runaway
+# cost only; every progress line still logs the running total (total_usd, or "cost so far" in why).
+DEFAULT_CAP_USD = 400.0
 
 
 def schools_of(qid: str) -> int:
@@ -247,7 +250,7 @@ def main() -> int:
     index = int(os.getenv("CLOUD_RUN_TASK_INDEX", "0"))
     attempt = int(os.getenv("CLOUD_RUN_TASK_ATTEMPT", "0"))
     execution = os.getenv("CLOUD_RUN_EXECUTION", "local")
-    cap = float(os.getenv("CAP_USD", "250"))
+    cap = float(os.getenv("CAP_USD", str(DEFAULT_CAP_USD)))
     base_runs = [r for r in os.getenv("BASE_RUNS", "").split(",") if r]
     args = shlex.split(os.getenv("DISCOVER_ARGS", "--depth 2 --apply-rules"))
     if index >= len(qids):
