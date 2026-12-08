@@ -38,12 +38,12 @@ def test_a_school_whose_name_has_an_out_of_scope_word_is_kept_and_flagged(world,
     assert any(f.startswith("check:") for f in lib["flags"])
 
 
-def test_q6_a_center_is_left_out_interpreted_to_confirm(world, monkeypatch):
+def test_q6_a_center_is_left_out_decided_with_panos(world, monkeypatch):
     monkeypatch.setattr(hf, "APPLY_RULES", True)
     doc, _, s = world.run()
     assert "Center for Old Maps" not in by_name(doc)
     why = {l["name"]: l["reason"] for l in doc["left_out"]}["Center for Old Maps"]
-    assert "Q6" in why and "to confirm" in why
+    assert "Q6" in why and "Decided with Panos, 2026-12-08" in why and "to confirm" not in why
     assert s["modeling_rules"]["left_out_center"] >= 1
 
 
@@ -198,5 +198,5 @@ def test_q6_extended_observatory_shop_and_service_center_unit_are_left_out(world
         assert gone not in names
     assert "Mass Spectrometry Program" in names                 # a program on that page stays
     why = {l["name"]: l["reason"] for l in doc["left_out"]}
-    assert "by its page" in why["Mass Spectrometry"] and "to confirm" in why["Glass Shop"]
+    assert "by its page" in why["Mass Spectrometry"] and "Decided with Panos, 2026-12-08" in why["Glass Shop"]
     assert s["modeling_rules"]["left_out_facility"] == 3

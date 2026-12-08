@@ -854,7 +854,8 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   source page, chained); else separate and flagged. Q2/Q3: every parent link is normal rank,
   no qualifiers (`PARENT_LINK_RULES`). Q4: `school_evidence` and `attached_to_university`
   propose P749 to the school only with a saved page that ties them. Q6: centers, institutes,
-  labs, and minors are out (whole words; "interpreted from Panos's answer, to confirm");
+  labs, and minors are out (whole words; "Decided with Panos, 2026-12-08": Panos confirmed
+  it that day; reasons written before say "interpreted from Panos's answer, to confirm");
   campus links get `optional`. Still open: 10.5, 10.9, 10.10, 10.11. `week7_oddities`
   expects the decided behavior: 47 of 47 on 2026-12-08. `modeling_rules.py` is not yet called by
   `discover`; wiring it in is week 8 or later.
@@ -922,7 +923,7 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   agrees into one node with every parent (each parent keeps its own source page as a
   "parent link" evidence entry); the survivor is a node typed school, department, program,
   or campus first. Disagreeing nodes lose the QID and are flagged "(Q1)". Centers,
-  institutes, labs, and minors are left out (Q6, to confirm), except a unit typed school or
+  institutes, labs, and minors are left out (Q6, Decided with Panos, 2026-12-08), except a unit typed school or
   department, or a center with departments under it (kept, flagged "check:"). "Museum
   Studies" and "Library Science" are fields, not museums or libraries. Q4: for a department
   that Wikidata attaches to the university, `school_link_evidence` reads the saved pages and
@@ -951,8 +952,11 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   divisions cite caltech.edu/about/at-a-glance.
 - Q6 extended again (2026-12-08, after the MIT job run): with `--apply-rules`,
   `modeling_rules.more_out_of_scope` leaves out athletics programs and sports teams, places,
-  courses that are not degree programs, and governing boards ("interpreted from Panos's
-  answer (Q6), to confirm"; `docs/MODELING_RULES.md` section 11, Q6). `hierarchy_file.leave_out_more`
+  courses that are not degree programs, and governing boards ("Decided with Panos,
+  2026-12-08"; `docs/MODELING_RULES.md` section 11, Q6). Files written before that day,
+  including every file of the week 8 job, say "interpreted from Panos's answer (Q6), to
+  confirm" in their reasons: the rule is the same, only the wording changed. The summary
+  count `left_out_q6_more` counts both wordings (`Q6_MORE_TAG`, `Q6_MORE_OLD`). `hierarchy_file.leave_out_more`
   applies it to each level before alignment and before level 2, so a unit left out is never
   looked up. A campus (typed, named, P31 campus, or a study-away site) is never a place.
   `classify_snapshot_unit` types a doctoral or graduate program P31 as program (MIT-WHOI),

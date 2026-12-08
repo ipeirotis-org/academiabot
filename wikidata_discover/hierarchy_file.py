@@ -424,7 +424,7 @@ def build_level(parent: dict, llm_units: List[dict], provider: str, call_ids: Li
 
 def leave_out_more(nodes: List[dict], snap: dict, root_qid: str, study_away: Dict[str, dict]) -> int:
     """With --apply-rules: mark athletics programs and sports teams, places, courses, and
-    governing boards out of scope (modeling_rules.more_out_of_scope, Q6 extended, to confirm)
+    governing boards out of scope (modeling_rules.more_out_of_scope, Q6 extended, Decided with Panos, 2026-12-08)
     before alignment and before level 2, so a unit left out is never looked up, whatever its
     Wikidata type says. A campus or study-away site is never a place. Returns the count."""
     from wikidata_discover import modeling_rules

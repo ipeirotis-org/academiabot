@@ -48,7 +48,7 @@ def furman(nodes: List[dict], by_id: Dict[str, dict]) -> dict:
     out = "; ".join(sorted({mr.scope(n["name"])[0] for n in group}))
     comps = mr.evidence_components(group)
     return row("Furman Center (Q594306)", "", "1, 10.1, 10.3 (decided 2026-12-08: Q1; Q6 centers out, "
-               "interpreted from Panos's answer, to confirm)",
+               "Decided with Panos, 2026-12-08)",
                "scope no; the 2 nodes share no website or source page: 2 separate units (Q1)",
                f"scope {out}; the {len(group)} nodes share no website or source page: {len(comps)} separate units (Q1)"
                if len(comps) > 1 else f"scope {out}; one unit",

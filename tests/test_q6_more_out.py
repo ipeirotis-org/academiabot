@@ -23,10 +23,10 @@ out = mr.more_out_of_scope
     ("MIT Corporation", ["board of directors", "organization"], "governing board"),
     ("Board of Trustees", [], "governing board"),
 ])
-def test_mit_cases_are_out_and_marked_interpreted_to_confirm(name, p31, kind):
+def test_mit_cases_are_out_and_marked_decided_with_panos(name, p31, kind):
     why = out(name, p31)
     assert why and kind in why
-    assert "interpreted from Panos's answer (Q6), to confirm" in why
+    assert "Decided with Panos, 2026-12-08" in why and "to confirm" not in why
 
 
 @pytest.mark.parametrize("name,p31,unit_type", [
@@ -110,7 +110,7 @@ def test_with_rules_the_mit_cases_are_left_out_and_tu_engineers_is_never_looked_
     assert not any(n.startswith("Men's Sport") for n in names)
     reasons = {l["name"]: l["reason"] for l in doc["left_out"]}
     for n in OUT_NAMES:
-        assert "interpreted from Panos's answer (Q6), to confirm" in reasons[n]
+        assert "Decided with Panos, 2026-12-08" in reasons[n] and "to confirm" not in reasons[n]
     assert "athletics" in reasons["TU Engineers"] and "a place" in reasons["Killian Court"]
     assert s["modeling_rules"]["left_out_q6_more"] == len(OUT_NAMES)
 
@@ -142,3 +142,14 @@ def test_without_rules_nothing_changes(mit_world, monkeypatch):
     names = by_name(doc)
     assert names["TU Engineers"]["unit_type"] == "school" and "Q50" in mit_world.asked
     assert "Killian Court" in names and "modeling_rules" not in s
+
+
+def test_left_out_q6_more_counts_the_new_and_the_old_wording():
+    new = mr.more_out_of_scope("Board of Trustees")
+    old = "out of scope: governing board (rule 1, Q6; interpreted from Panos's answer (Q6), to confirm)"
+    assert new and "Decided with Panos, 2026-12-08" in new
+    root = {"key": "Q1", "name": "Uni", "is_root": True, "level": 0, "qid": "Q1", "unit_type": "university",
+            "parent_keys": [], "flags": []}
+    tree = {"nodes": [root], "left_out": [{"name": "A", "reason": new}, {"name": "B", "reason": old},
+                                      {"name": "C", "reason": "out of scope: office (rule 6)"}]}
+    assert mr.apply_to_tree(tree, "Q1")["left_out_q6_more"] == 2
