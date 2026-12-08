@@ -16,7 +16,9 @@ Schools, campuses, departments, and degree programs are in scope. Each one has i
 Offices, museums, and libraries are out of scope. Centers, institutes, labs, and minors are
 out of scope too (section 11, Q6; interpreted from Panos's answer, to confirm). So are
 observatories, lab facilities, and shops (section 11, Q6, extended 2026-12-08; interpreted
-from Panos's answer, to confirm).
+from Panos's answer, to confirm). So are athletics programs and sports teams, places,
+courses that are not degree programs, and governing boards (section 11, Q6, extended again
+2026-12-08 after the MIT run; interpreted from Panos's answer (Q6), to confirm).
 
 Examples:
 
@@ -335,6 +337,34 @@ Science" at NYU Abu Dhabi, and NYU's 13 study-away sites.
   "Workshop"). A unit typed "other" is also out when its source page or website is a
   service-center or facilities page ("Mass Spectrometry", cited from the Caltech CCE
   service-centers page). A department or program on such a page stays in.
+- Extended again 2026-12-08, after the MIT run: four more kinds are out of scope.
+  **Interpreted from Panos's answer (Q6), to confirm.** These rules apply only with
+  `discover --apply-rules`.
+  - Athletics programs and sports teams: a P31 with "sports team", "sports club", or
+    "athletic", or the word "Athletics" in a name that does not also say department, school,
+    or program. Example: MIT Engineers (P31 "university and college sports club") and its
+    31 teams. "Athletic Training" (a degree program) and the Department of Physical
+    Education stay in.
+  - Places: a P31 such as corridor, courtyard, quadrangle, plaza, stadium, arena, or
+    residence hall, or "geographic location" with no academic P31. Examples: the Infinite
+    Corridor and Killian Court. Buildings were already out (section 6). A campus is never a
+    place: a unit typed or named campus, with a P31 that says campus, or a study-away site.
+  - Courses that are not degree programs: a P31 such as course or online course, or
+    "(Wikiversity course)" in the name. Examples: MIT Bootcamps, "Introduction to
+    Brain-Computer Interfaces (Wikiversity course)". A unit with a degree program P31 stays in.
+  - Governing boards, like offices: a P31 such as board of directors or board of trustees,
+    or "Board of Trustees" or "Board of Regents" in the name. Example: the MIT Corporation.
+- These four kinds are left out when the tree is built, before level 2. So a unit left out
+  is never looked up, whatever its Wikidata type says. Before this rule, the word "college"
+  in "university and college sports club" made MIT Engineers a school, and its lookup cost
+  about $3.50.
+- A Wikidata item with a doctoral, graduate, or academic program P31 is typed program
+  (the MIT-WHOI Joint Program). A P31 that also says school, college, faculty, or
+  department keeps that type (Harvard-MIT HST is "medical school | doctoral program").
+- Checked on the 1,519 us-tier1 snapshots (2026-12-08): the rule catches 72 places, 70
+  sports teams or athletics programs, 12 boards, and 5 courses. Only 5 are not plainly
+  non-academic: 3 residence halls with "college" in the name, and the Lushootseed Language
+  Institute (twice). Other rules already left all 5 out (buildings and Q6 centers).
 
 **Reason.** Panos named the levels that he wants on Wikidata. The other kinds can come back
 when he confirms.

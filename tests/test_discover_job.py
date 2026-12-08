@@ -72,3 +72,17 @@ def test_a_failing_upload_never_stops_the_cache_write(tmp_path, monkeypatch):
     finally:
         llm_helpers.cache_write_hooks.remove(boom)
     assert (tmp_path / "k2.json").exists()
+
+
+def test_a_rerun_runs_a_done_university_once_per_code_version_and_reuses_every_earlier_run():
+    progress = [{"qid": "Q1", "event": "started", "run_id": "discover-a"},
+                {"qid": "Q1", "event": "done", "run_id": "discover-a", "git_commit": "old"}]
+    assert not dj.wants_rerun("Q1", progress, [], "new")
+    assert dj.wants_rerun("Q1", progress, ["Q1"], "new")
+    assert dj.plan_task("Q1", progress, 0, 10, 250, rerun=True)[0] == "run"
+    assert dj.plan_task("Q1", progress, 245, 10, 250, rerun=True)[0] == "stop"     # the cap still holds
+    assert dj.reuse_runs(progress, "Q1", rerun=True) == ["discover-a"]
+    assert dj.reuse_runs(progress, "Q1", rerun=False) == []
+    done_again = progress + [{"qid": "Q1", "event": "done", "run_id": "discover-b", "git_commit": "new"}]
+    assert not dj.wants_rerun("Q1", done_again, ["Q1"], "new")                    # never a third time
+    assert not dj.wants_rerun("Q2", progress, ["Q1"], "new")

@@ -949,6 +949,23 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   shops left out, Electrical Engineering new instead of the article Q138318146. 10 of the
   pilot's 56 nodes cite a saved page that does not name them (name_on_page "no"): the six
   divisions cite caltech.edu/about/at-a-glance.
+- Q6 extended again (2026-12-08, after the MIT job run): with `--apply-rules`,
+  `modeling_rules.more_out_of_scope` leaves out athletics programs and sports teams, places,
+  courses that are not degree programs, and governing boards ("interpreted from Panos's
+  answer (Q6), to confirm"; `docs/MODELING_RULES.md` section 11, Q6). `hierarchy_file.leave_out_more`
+  applies it to each level before alignment and before level 2, so a unit left out is never
+  looked up. A campus (typed, named, P31 campus, or a study-away site) is never a place.
+  `classify_snapshot_unit` types a doctoral or graduate program P31 as program (MIT-WHOI),
+  only with `--apply-rules`. The summary's `modeling_rules.left_out_q6_more` counts them.
+  Without `--apply-rules` nothing changes, so earlier runs replay the same. The MIT run before
+  the fix (`discover-20261208T141835Z-7df5db`, $10.86) looked up MIT Engineers (P31
+  "university and college sports club": the word "college" made it a school) and got 31 teams.
+  Tests: `tests/test_q6_more_out.py`.
+- Cloud Run job `academiabot-discover` (job name `week8-12`, `cloud/discover_job.py`): `RERUN_QIDS`
+  runs a done QID again, once per code version (`git_commit` is now in every progress line),
+  with the cache and searches of all its earlier runs. Set it for one execution only:
+  `gcloud run jobs execute academiabot-discover --region=us-east1 --tasks=1 --update-env-vars=RERUN_QIDS=Q49108`.
+  A replay (`--replay`) cannot replace a final file: it writes only to `results/runs/<run>/`.
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping

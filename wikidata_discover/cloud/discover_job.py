@@ -22,7 +22,8 @@ public python image and the code is a tarball in the bucket (deploy/deploy_disco
 
 Environment: JOB_NAME, QIDS (comma list), CAP_USD (250), BASE_RUNS (comma list),
 DISCOVER_ARGS ("--depth 2 --apply-rules"), CLOUD_RUN_TASK_INDEX, CLOUD_RUN_TASK_ATTEMPT,
-CLOUD_RUN_EXECUTION, GIT_COMMIT.
+CLOUD_RUN_EXECUTION, GIT_COMMIT, RERUN_QIDS (optional: run these done QIDs again once with
+this code version, reusing the cache and searches of all their earlier runs).
 """
 from __future__ import annotations
 
@@ -104,9 +105,26 @@ def earlier_attempts(progress: List[dict], qid: str) -> List[str]:
     return [r for r in runs_of(progress, qid) if r not in done]
 
 
-def plan_task(qid: str, progress: List[dict], spent_usd: float, estimate: float, cap_usd: float) -> Tuple[str, str]:
+def wants_rerun(qid: str, progress: List[dict], rerun_qids: Iterable[str], git_commit: str) -> bool:
+    """True when a person asked to run a done QID again (RERUN_QIDS, set for one execution
+    with `gcloud run jobs execute --update-env-vars`) and no done line of this code version
+    exists yet, so a later execution with the same setting never runs it a third time. Pure."""
+    if qid not in set(rerun_qids):
+        return False
+    return not any(p.get("qid") == qid and p.get("event") == "done" and p.get("git_commit") == git_commit
+                   for p in progress)
+
+
+def reuse_runs(progress: List[dict], qid: str, rerun: bool) -> List[str]:
+    """Runs whose cache and searches a task reuses: unfinished attempts, or for a rerun every
+    earlier run of the QID, done ones included. Pure."""
+    return runs_of(progress, qid) if rerun else earlier_attempts(progress, qid)
+
+
+def plan_task(qid: str, progress: List[dict], spent_usd: float, estimate: float, cap_usd: float,
+              rerun: bool = False) -> Tuple[str, str]:
     """('skip' | 'stop' | 'run', why) for one task. Pure."""
-    if any(p.get("qid") == qid and p.get("event") == "done" for p in progress):
+    if not rerun and any(p.get("qid") == qid and p.get("event") == "done" for p in progress):
         return "skip", f"{qid} is done"
     if any(p.get("event") == "stopped_cost_cap" for p in progress):
         return "stop", "the job stopped at the cost cap; a person decides"
@@ -239,10 +257,15 @@ def main() -> int:
     bucket = storage.Client(project=config.GCP_PROJECT).bucket(BUCKET)
     progress = Progress(bucket, job)
     lines, _ = progress.read()
-    where = {"qid": qid, "task": index, "attempt": attempt, "execution": execution}
+    git_commit = os.getenv("GIT_COMMIT", "")
+    rerun = wants_rerun(qid, lines, [q.strip() for q in os.getenv("RERUN_QIDS", "").split(",") if q.strip()],
+                        git_commit)
+    where = {"qid": qid, "task": index, "attempt": attempt, "execution": execution, "git_commit": git_commit}
+    if rerun:
+        where["rerun"] = True
     spent = spent_usd(base_runs + runs_of(lines))
     est = estimate_usd(schools_of(qid))
-    action, why = plan_task(qid, lines, spent, est, cap)
+    action, why = plan_task(qid, lines, spent, est, cap, rerun)
     if action == "skip":
         print(why)
         return 0
@@ -251,7 +274,7 @@ def main() -> int:
             progress.append({**where, "event": "stopped_cost_cap", "why": why, "total_usd": round(spent, 2)})
         print(why)
         return 0
-    earlier = earlier_attempts(lines, qid)
+    earlier = reuse_runs(lines, qid, rerun)
     extra: List[str] = []
     if earlier:
         n = restore_cache(bucket, earlier, config.LLM_CACHE_DIR)

@@ -85,6 +85,60 @@ _FACILITY_PAGE_RE = re.compile(r"/(service-centers?|service-facilities|core-faci
 FACILITY_REASON = f"out of scope: observatory, lab facility, or shop (rule 1, Q6; {INTERPRETED})"
 
 
+# Q6 extended again (2026-12-08, MIT run): athletics programs and sports teams, places,
+# courses that are not degree programs, and governing boards are out. Applied in the
+# hierarchy build before level 2 (hierarchy_file.leave_out_more), so a unit left out is never
+# looked up: Wikidata types MIT Engineers "university and college sports club", and the word
+# "college" made it a school with 31 teams under it.
+INTERPRETED_Q6 = "interpreted from Panos's answer (Q6), to confirm"
+_SPORTS_P31 = ("sports team", "sports club", "athletic", "sports program", "sports league")
+_SPORTS_NAME = re.compile(r"\b(athletics|intercollegiate sports|varsity sports)\b")
+_PLACE_P31 = {"corridor", "courtyard", "quadrangle", "plaza", "square", "town square", "stadium", "arena",
+              "sports venue", "residence hall", "dormitory", "student housing", "park", "garden",
+              "street", "tunnel", "lawn"}
+_PLACE_GENERIC_P31 = {"geographic location", "location", "place"}
+_COURSE_P31 = {"course", "online course", "massive open online course", "academic course", "training course"}
+_COURSE_NAME = re.compile(r"\bwikiversity\b|\(\s*[^)]*\bcourse\)")
+_BOARD_P31 = ("board of directors", "board of trustees", "board of regents", "board of governors",
+              "board of visitors", "governing body", "board of overseers")
+_BOARD_NAME = re.compile(r"\bboard of (trustees|regents|governors|directors|visitors|overseers)\b")
+# P31 words that mark a real academic unit: such a unit is never a "place" by a generic P31.
+_ACADEMIC_P31 = ("department", "school", "faculty", "college", "university", "campus", "program", "programme",
+                 "institute", "academic", "division")
+_DEGREE_P31 = ("degree program", "academic degree", "doctoral program", "graduate program", "master's program",
+               "academic program", "study program")
+
+
+def more_out_of_scope(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str] = None,
+                      is_campus: bool = False) -> Optional[str]:
+    """The reason a unit is out as a sports team or athletics program, a place, a course
+    that is not a degree program, or a governing board (Q6 extended, interpreted, to
+    confirm); None when it stays. A campus (typed, named, or a study-away site: is_campus)
+    is never a place. A name word alone never removes a unit whose name says department,
+    school, or program ("Department of Athletics" stays). Pure."""
+    n = norm(name)
+    labels = [(l or "").lower().strip() for l in p31_labels]
+    named_type = type_from_name(name)
+    academic_name = named_type in ("department", "school", "faculty", "program", "campus")
+    degree = any(any(d in l for d in _DEGREE_P31) for l in labels)
+    tag = f"(rule 1, Q6; {INTERPRETED_Q6})"
+    if any(any(w in l for w in _SPORTS_P31) for l in labels) or (_SPORTS_NAME.search(n) and not academic_name):
+        return f"out of scope: athletics program or sports team {tag}"
+    campus = is_campus or unit_type == "campus" or named_type == "campus" or any("campus" in l for l in labels)
+    if not campus:
+        if any(l in _PLACE_P31 for l in labels):
+            return f"out of scope: a place, not a unit {tag}"
+        if any(l in _PLACE_GENERIC_P31 for l in labels) and not any(
+                any(a in l for a in _ACADEMIC_P31) for l in labels):
+            return f"out of scope: a place, not a unit {tag}"
+    if not degree and (any(l in _COURSE_P31 for l in labels)
+                       or (_COURSE_NAME.search((name or "").lower()) and not academic_name)):
+        return f"out of scope: a course, not a degree program {tag}"
+    if any(any(b in l for b in _BOARD_P31) for l in labels) or _BOARD_NAME.search(n):
+        return f"out of scope: a governing board, like an office {tag}"
+    return None
+
+
 def facility_by_page(unit_type: str, urls: Iterable[Optional[str]]) -> bool:
     """True when a unit typed "other" is cited from, or lives on, a service-center or
     facilities page (Q6 extended). Only "other": a department listed on a facilities page
@@ -464,7 +518,9 @@ def apply_to_tree(tree: dict, root_qid: str,
     by_key = {n["key"]: n for n in nodes}
     counts = {"left_out": 0, "left_out_center": 0, "left_out_facility": 0, "center_kept_checked": 0, "p31_reported": 0,
               "q1_merged": sum(1 for m in tree.get("merged") or [] if "(Q1)" in (m.get("merge_reason") or "")),
-              "q1_kept_apart": 0, "q4_proposed": 0, "q4_checked": 0, "name_word_checked": 0}
+              "q1_kept_apart": 0, "q4_proposed": 0, "q4_checked": 0, "name_word_checked": 0,
+              # Q6 extended (sports, places, courses, boards): left out in the build, before level 2
+              "left_out_q6_more": sum(1 for l in tree.get("left_out") or [] if INTERPRETED_Q6 in (l.get("reason") or ""))}
     children: Dict[str, List[dict]] = {}
     for n in nodes:
         for k in n.get("parent_keys") or []:

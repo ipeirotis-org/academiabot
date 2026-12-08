@@ -127,6 +127,12 @@ def classify_snapshot_unit(u: dict) -> Tuple[str, str, str]:
         return "other", "no", "label names a journal, a review, a scholarship, or a prize: not a unit"
     if "degree program" in p31 or "academic degree" in p31:
         return "program", "yes", "P31 says degree program"
+    # With --apply-rules (2026-12-08): a doctoral or graduate program is a program too (the
+    # MIT-WHOI Joint Program), unless a P31 also says school, college, faculty, or department
+    # (Harvard-MIT HST is "medical school | doctoral program").
+    if APPLY_RULES and re.search(r"\b(doctoral|graduate|master's|academic|study) program\b", p31) \
+            and not re.search(r"\b(school|college|faculty|department)\b", p31):
+        return "program", "yes", "P31 says doctoral, graduate, or academic program"
     if re.search(r"\bdepartment\b", name) or "academic department" in p31:
         return "department", "yes", "label or P31 says department"
     if re.search(r"\b(center|centre|laboratory|lab|project)\b", name):
@@ -416,6 +422,27 @@ def build_level(parent: dict, llm_units: List[dict], provider: str, call_ids: Li
     return nodes
 
 
+def leave_out_more(nodes: List[dict], snap: dict, root_qid: str, study_away: Dict[str, dict]) -> int:
+    """With --apply-rules: mark athletics programs and sports teams, places, courses, and
+    governing boards out of scope (modeling_rules.more_out_of_scope, Q6 extended, to confirm)
+    before alignment and before level 2, so a unit left out is never looked up, whatever its
+    Wikidata type says. A campus or study-away site is never a place. Returns the count."""
+    from wikidata_discover import modeling_rules
+    out = 0
+    for n in nodes:
+        if n["in_scope"] == "no":
+            continue
+        su = snap["units"].get(n.get("qid") or "") or {}
+        labels = [t.get("label") or "" for t in su.get("P31") or []]
+        campus = is_study_away(root_qid, n["name"], n.get("qid"), study_away) or any(
+            is_study_away(root_qid, a, None, study_away) for a in n.get("aliases") or [])
+        why = modeling_rules.more_out_of_scope(n["name"], labels, n["unit_type"], campus)
+        if why:
+            n["in_scope"], n["type_source"] = "no", f"{n.get('type_source')}; {why}"
+            out += 1
+    return out
+
+
 def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]] = None,
                log=None) -> dict:
     """Snapshot, levels 1 and 2, alignment, evidence. Returns the tree without node ids:
@@ -450,6 +477,8 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
     if err1:
         root["children_lookup"] = f"lookup failed: {err1}"
     level1 = build_level(root, units1, prov1, ids1, snap, univ_prefixes, 1, set())
+    if APPLY_RULES:
+        leave_out_more(level1, snap, root_qid, deps.study_away)
     if deps.aligner is not None:
         deps.aligner(level1, root, snap, univ_prefixes, root)
     nodes = [root]
@@ -458,7 +487,8 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
     for n in level1:
         if n["in_scope"] == "no":
             left_out.append({"name": n["name"], "qid": n.get("qid"), "level": 1, "origin": n["origin"],
-                             "reason": f"out of scope: {n['unit_type']}" + (f" ({n['type_source']})" if n["origin"] == "snapshot" else "")})
+                             "reason": f"out of scope: {n['unit_type']}" + (f" ({n['type_source']})" if n["origin"] == "snapshot"
+                                                                             or "Q6" in (n.get("type_source") or "") else "")})
             continue
         nodes.append(n)
     level1 = [n for n in nodes if n.get("level") == 1]
@@ -487,6 +517,8 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
             n["children_provider"] = prov
         prefixes = univ_prefixes + [n["name"]] + n.get("aliases", [])
         level2 = build_level(n, kids, prov, ids, snap, prefixes, 2, seen_qids)
+        if APPLY_RULES:
+            leave_out_more(level2, snap, root_qid, deps.study_away)
         if deps.aligner is not None:
             deps.aligner(level2, n, snap, prefixes, root)
         for c in level2:
@@ -494,7 +526,8 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
                 seen_qids.add(c["qid"])
             if c["in_scope"] == "no":
                 left_out.append({"name": c["name"], "qid": c.get("qid"), "level": 2, "origin": c["origin"],
-                                 "parent": n["name"], "reason": f"out of scope: {c['unit_type']}"})
+                                 "parent": n["name"], "reason": f"out of scope: {c['unit_type']}"
+                                 + (f" ({c['type_source']})" if "Q6" in (c.get("type_source") or "") else "")})
                 continue
             c["children_lookup"] = "not looked up (depth 2)"
             nodes.append(c)
