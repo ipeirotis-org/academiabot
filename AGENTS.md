@@ -982,6 +982,21 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   Caltech (`discover-20261208T120653Z-e39249`) and MIT (`discover-20261208T171451Z-222805`):
   1 strong duplicate (MIT Biology, Q104101084 and Q6716283), 2 wrong types (MIT programs typed
   academic department), 5 pairs skipped as out of scope (telescopes, sports teams).
+- Annotation pilot 3 (branch `anya-review`, 2026-12-08): `python -m wikidata_discover.annotation_pilot_v3
+  --seed N FILE...` draws 100 units (50 confident, 50 uncertain; definitions and draw in the module
+  docstring) from the 12 final hierarchy files and `results/review/proposals.csv`. Same columns
+  as pilot v2; instructions from `data/annotation_instructions_v2b.md` (title and intro changed).
+  Question 2 shows the pipeline's QID or, on at least 15 uncertain rows, a planted item (a
+  duplicate's other item, a QID removed under Q1, or an unchosen alignment candidate).
+  `internal/answers_internal.csv` marks every row (`shown_item_origin`, `planted_kind`,
+  `counts_as_pipeline_error` "never (planted)"): planted rows never count as pipeline errors.
+  The real draw refuses fewer than 12 universities; `--test` takes any files, drops the cap, and
+  never uploads. `--upload` puts every file in `gs://academiabot/annotation_pilot/v3/`
+  (answers_internal under `internal/`) with if_generation_match=0, after checking that none exists.
+  Not yet drawn. Test 2026-12-08 on Caltech and MIT (seed 20261208): pools Caltech 0 confident,
+  9 uncertain; MIT 5 confident, 50 uncertain. "No flags" is strict: most aligned MIT units carry
+  a Q4 or "wrong P31 ... faculty" flag, so the 12-university confident pool may be under 50.
+  Caltech's final file is to be rerun with the Q6 extension after the job (Anya, 2026-12-08).
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
