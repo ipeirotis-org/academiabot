@@ -842,7 +842,15 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   Rank and qualifiers of a parent link come from `PARENT_LINK_RULES` (kinds `single`,
   `joint_same_university`, `other_university`); every entry is HELD until Panos decides, and
   filling the table is the only change needed. "faculty" is its own name type, so a "College
-  of ..." typed as faculty is reported (rule 9.5). `modeling_rules.py` is not yet called by
+  of ..." typed as faculty is reported (rule 9.5).
+- Panos decided Q1 to Q6 on 2026-12-08 (`docs/MODELING_RULES.md` section 11). Q1: nodes on
+  one QID are one node only when the evidence agrees (`evidence_components`: same website or
+  source page, chained); else separate and flagged. Q2/Q3: every parent link is normal rank,
+  no qualifiers (`PARENT_LINK_RULES`). Q4: `school_evidence` and `attached_to_university`
+  propose P749 to the school only with a saved page that ties them. Q6: centers, institutes,
+  labs, and minors are out (whole words; "interpreted from Panos's answer, to confirm");
+  campus links get `optional`. Still open: 10.5, 10.9, 10.10, 10.11. `week7_oddities`
+  expects the decided behavior: 47 of 47 on 2026-12-08. `modeling_rules.py` is not yet called by
   `discover`; wiring it in is week 8 or later.
 - Week 7 check: `python -m wikidata_discover.scripts.week7_oddities` reads the saved week 6
   replay run (`discover-20261118T192056Z-01d646`, its hierarchy file and its snapshot in the
@@ -901,9 +909,29 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   copies replay; a strict replay of them stops at the first page or unit.
 - `--apply-rules` runs `modeling_rules.apply_to_tree` after the tree is built and before ids
   are assigned (offices, museums, libraries, chairs, and the university itself go to
-  `left_out` with their descendants; centers get in_scope "check"; open rules get "held:
-  rule open" flags), and parent links take rank, qualifiers, and `kind` from
+  `left_out` with their descendants), and parent links take rank, qualifiers, and `kind` from
   `PARENT_LINK_RULES`. Counts are in the summary under `modeling_rules`. Off by default.
+  Since 2026-12-08 it follows Panos's decisions Q1 to Q6 (`docs/MODELING_RULES.md` section 11):
+  `merge_same_qid(by_evidence=True)` joins LLM nodes on one QID whose website or source page
+  agrees into one node with every parent (each parent keeps its own source page as a
+  "parent link" evidence entry); the survivor is a node typed school, department, program,
+  or campus first. Disagreeing nodes lose the QID and are flagged "(Q1)". Centers,
+  institutes, labs, and minors are left out (Q6, to confirm), except a unit typed school or
+  department, or a center with departments under it (kept, flagged "check:"). "Museum
+  Studies" and "Library Science" are fields, not museums or libraries. Q4: for a department
+  that Wikidata attaches to the university, `school_link_evidence` reads the saved pages and
+  fetches the department's website once; with a reason the link to the school carries
+  `evidence` and the flag starts "propose P749 to"; without one it starts "check:". Q3: the
+  name check also reads the title, meta description, and og tags (`fetcher.page_meta`,
+  `CitedPages` key `meta`); the text and `text_hash` are unchanged. Campus links get
+  `optional`. All links are normal rank, no qualifiers.
+- `python -m wikidata_discover.scripts.week8_rules_check` reapplies the new rules to the
+  saved week 6 NYU file (week 6 runs cannot be strictly replayed; no AI call, no Wikidata
+  request) and writes `results/week8/rules_check_97.csv`. 2026-12-08: of the 97 uncertain
+  nodes, 64 resolved (all orphan), 7 left out (centers, Q6), 26 still flagged (no shared
+  website or source page: Courant vs. CAS Computer Science and Mathematics, Tandon
+  Mathematics, Grossman vs. Long Island departments, Tisch vs. CAS Cinema Studies,
+  Steinhardt vs. FAS Music, Museum Studies, ISAW).
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping

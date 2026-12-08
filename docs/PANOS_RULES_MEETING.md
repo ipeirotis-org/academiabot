@@ -1,5 +1,9 @@
 # Rules meeting with Panos
 
+**Outcome (2026-12-08):** Panos decided questions 1, 3, 4, 6, 7, 8, and 12, and rules 9.1
+and 9.4. The decisions are in `docs/MODELING_RULES.md` section 11 (Q1 to Q6). Rules 9.2,
+9.3, and 9.5 and questions 2, 5, 9, 10, 11, and 13 stay as they are below.
+
 Anya, 2026-11-30. One page. The full text is in `docs/MODELING_RULES.md`, sections 9 and 10.
 For each item, please confirm, change, or decide. Until then, the code holds every open case
 for a person ("held: rule open") and never guesses.

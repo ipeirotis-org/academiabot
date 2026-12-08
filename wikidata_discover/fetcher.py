@@ -414,6 +414,27 @@ def page_text(content: Optional[bytes], content_type: str = "") -> str:
     return " ".join(soup.get_text(" ").split())
 
 
+META_NAMES = ("description", "og:title", "og:description", "og:site_name", "twitter:title",
+              "twitter:description")
+
+
+def page_meta(content: Optional[bytes], content_type: str = "") -> str:
+    """The page's metadata as text: the <title>, the meta description, and the og and twitter
+    title, description, and site name (rule Q3, decided with Panos 2026-12-08: metadata counts
+    as evidence). Kept apart from the visible text, so the text and its hash do not change.
+    Empty for a page that is not HTML. Pure."""
+    if not content or media_type(content_type) not in HTML_TYPES and media_type(content_type):
+        return ""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(decode_page(content, content_type), "html.parser")
+    parts = [soup.title.get_text(" ") if soup.title else ""]
+    for tag in soup.find_all("meta"):
+        key = (tag.get("name") or tag.get("property") or "").strip().lower()
+        if key in META_NAMES and tag.get("content"):
+            parts.append(tag["content"])
+    return " | ".join(" ".join(p.split()) for p in parts if p and p.strip())
+
+
 def page_text_or_skip(content: bytes, content_type: str) -> Tuple[str, str]:
     """(text, name_check) for a page that arrived. HTML, plain text, and a page without a
     Content-Type are read ("done"). A PDF or any other type is not read: the text is

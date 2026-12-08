@@ -100,7 +100,8 @@ def test_two_of_our_nodes_for_one_unit_under_two_names_are_merged(tmp_path, monk
     assert acc["qid"] == "Q50" and acc["parents_shown"][0]["qid"] == "Q10"
     assert "Test University Department of Accounting" in acc["aliases"]
     assert doc["merged"] == [{"name": "Test University Department of Accounting", "qid": "Q50",
-                              "origin": "snapshot", "merged_into": "Accounting Department"}]
+                              "origin": "snapshot", "merged_into": "Accounting Department",
+                              "reason": "same QID Q50"}]
 
 
 def test_two_wikidata_items_for_one_unit_are_flagged_and_not_merged():

@@ -3,24 +3,34 @@
 Every function here is pure: no AI call, no Wikidata request, no file write. Each rule of
 the doc has one function (or one entry of RULES) and one test in tests/test_modeling_rules.py.
 
-Rule status (RULES): "decided" (sections 1 to 7), "proposed" (section 9: proposed by Anya,
-to confirm with Panos), or "open" (section 10). An open rule never guesses: its outcome is
-HELD ("held: rule open") and a person decides.
+Rule status (RULES): "decided" (sections 1 to 7, and the questions Panos decided on
+2026-12-08), "proposed" (section 9: proposed by Anya, to confirm with Panos), or "open"
+(section 10). An open rule never guesses: its outcome is HELD ("held: rule open") and a
+person decides.
 
-Parent links take their rank and qualifiers from PARENT_LINK_RULES. Every entry is open
-today (questions 10.1, 10.4, 10.12), so each link gets rank HELD. When Panos decides, fill in
-the table; nothing else changes.
+Decided with Panos, 2026-12-08 (docs/MODELING_RULES.md section 11):
+- Q1 (10.3, 9.1): units on one QID are one unit with several parents only when the evidence
+  agrees (same website or same source page): evidence_components().
+- Q2 (10.1, 10.12): one P749 to each parent, normal rank, no qualifiers (PARENT_LINK_RULES).
+- Q3 (10.4): parents in two universities are allowed; page metadata counts as evidence.
+- Q4 (10.6): propose P749 to the school only when a saved page ties the department to it
+  (school_evidence()); never remove the existing statement.
+- Q5 (9.4): Wikidata duplicates are flagged for a person; we never merge.
+- Q6 (1, 10.7, 10.8): campuses, schools, departments, and degree programs are in; centers,
+  institutes, labs, and minors are out (interpreted from Panos's answer, to confirm); a
+  campus link is optional; study-away sites stay campuses and are not expanded.
 """
 from __future__ import annotations
 
 import re
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 HELD = "held: rule open"
 
 RULES: Dict[str, dict] = {
     "1_scope": {"status": "decided", "section": "1"},
-    "1_centers": {"status": "open", "section": "1, 10.7"},
+    "1_centers": {"status": "decided", "section": "1, 10.7, 11 Q6",
+                  "note": "interpreted from Panos's answer, to confirm"},
     "2_types": {"status": "decided", "section": "2"},
     "3_department": {"status": "decided", "section": "3"},
     "4_program": {"status": "decided", "section": "4"},
@@ -30,25 +40,28 @@ RULES: Dict[str, dict] = {
     "7_chair": {"status": "decided", "section": "7"},
     "8_renamed": {"status": "open", "section": "8, 10.9"},
     "8_typo": {"status": "open", "section": "8, 10.10"},
-    "9_1_same_name_other_school": {"status": "proposed", "section": "9.1"},
+    "9_1_same_name_other_school": {"status": "decided", "section": "9.1, 11 Q1"},
     "9_2_unit_is_university": {"status": "proposed", "section": "9.2"},
     "9_3_college_vs_campus": {"status": "proposed", "section": "9.3"},
-    "9_4_wikidata_duplicates": {"status": "proposed", "section": "9.4"},
+    "9_4_wikidata_duplicates": {"status": "decided", "section": "9.4, 11 Q5"},
     "9_5_wrong_p31": {"status": "proposed", "section": "9.5"},
-    "10_1_joint_unit": {"status": "open", "section": "10.1"},
-    "10_3_several_parents": {"status": "open", "section": "10.3"},
-    "10_4_two_universities": {"status": "open", "section": "10.4"},
+    "10_1_joint_unit": {"status": "decided", "section": "10.1, 11 Q2"},
+    "10_3_several_parents": {"status": "decided", "section": "10.3, 11 Q1"},
+    "10_4_two_universities": {"status": "decided", "section": "10.4, 11 Q3"},
     "10_5_faculty_level": {"status": "open", "section": "10.5"},
-    "10_6_attached_to_university": {"status": "open", "section": "10.6"},
-    "10_8_study_away": {"status": "open", "section": "10.8"},
+    "10_6_attached_to_university": {"status": "decided", "section": "10.6, 11 Q4"},
+    "10_8_study_away": {"status": "decided", "section": "10.8, 11 Q6"},
+    "10_12_single_parent_rank": {"status": "decided", "section": "10.12, 11 Q2"},
 }
 
-# Rank and qualifiers per kind of parent link. HELD until Panos decides (10.1, 10.4, 10.12).
+# Rank and qualifiers per kind of parent link (Q2 and Q3, decided with Panos 2026-12-08):
+# one P749 to each parent, normal rank, no qualifiers, for every kind of link.
 PARENT_LINK_RULES: Dict[str, dict] = {
-    "single": {"rank": HELD, "qualifiers": HELD},
-    "joint_same_university": {"rank": HELD, "qualifiers": HELD},
-    "other_university": {"rank": HELD, "qualifiers": HELD},
+    "single": {"rank": "normal", "qualifiers": {}},
+    "joint_same_university": {"rank": "normal", "qualifiers": {}},
+    "other_university": {"rank": "normal", "qualifiers": {}},
 }
+INTERPRETED = "interpreted from Panos's answer, to confirm"
 
 TYPES = ("school", "campus", "department", "program", "center", "office", "other")
 
@@ -58,7 +71,12 @@ OUT_OF_SCOPE_WORDS = {
     "museum": ("museum", "gallery"),
     "library": ("library", "libraries"),
 }
-CENTER_WORDS = ("center", "centre", "institute", "laboratory", " lab")
+CENTER_WORDS = ("center", "centre", "centers", "centres", "institute", "institutes", "laboratory",
+                "laboratories", "lab", "labs", "minor")
+_CENTER_RE = re.compile(r"\b(" + "|".join(CENTER_WORDS) + r")\b")
+# A field of study named after an out-of-scope kind is not that kind ("Museum Studies" is a program).
+OUT_OF_SCOPE_FIELDS = ("museum studies", "library science", "library and information science",
+                       "information and library science", "gallery studies")
 CHAIR_P31 = {"Q1363750"}  # chair (professorship)
 
 # Words in a name that give the type (rule 9.5: the name and the page decide, not P31).
@@ -103,11 +121,13 @@ def scope(name: str, p31: Iterable[str] = (), university_name: str = "",
     if set(p31) & CHAIR_P31:
         return "no", "endowed chair: a position, not a unit (rule 7)"
     for kind, words in OUT_OF_SCOPE_WORDS.items():
+        if kind != "office" and any(f in n for f in OUT_OF_SCOPE_FIELDS):
+            continue
         if any(w in n for w in words):
             rule = "6" if kind == "office" else "1"
             return "no", f"out of scope: {kind} (rule {rule})"
-    if any(w in f" {n}" for w in CENTER_WORDS):
-        return HELD, "center, institute, or lab: scope is open (rule 1, question 10.7)"
+    if _CENTER_RE.search(n):
+        return "no", f"out of scope: center, institute, lab, or minor (rule 1, Q6; {INTERPRETED})"
     return "yes", "school, campus, department, or program (rule 1)"
 
 
@@ -173,13 +193,63 @@ def renamed(name: str, wikidata_label: str, wikidata_aliases: Iterable[str] = ()
     return "different", "names differ; alignment decides"
 
 
+# Q1: evidence agrees when two units share a website or a source page.
+def norm_url(url: Optional[str]) -> str:
+    """host + path, lower case, without scheme, "www.", query, fragment, or a final slash. Pure."""
+    u = (url or "").strip().lower()
+    u = re.sub(r"^[a-z]+://", "", u)
+    u = re.sub(r"[?#].*$", "", u)
+    u = re.sub(r"^www\.", "", u)
+    return u.rstrip("/")
+
+
+def evidence_agrees(a: dict, b: dict) -> Optional[str]:
+    """The shared website or source page of two units, else None (Q1). Empty values never
+    agree. a and b: website, source_url (a merged unit may list more in source_urls). Pure."""
+    def urls(x, keys):
+        out = {norm_url(x.get(k)) for k in keys}
+        out |= {norm_url(u) for u in x.get("source_urls") or []} if "source_url" in keys else set()
+        return out - {""}
+    web = urls(a, ["website"]) & urls(b, ["website"])
+    if web:
+        return f"same website {sorted(web)[0]}"
+    src = urls(a, ["source_url"]) & urls(b, ["source_url"])
+    if src:
+        return f"same source page {sorted(src)[0]}"
+    return None
+
+
+def evidence_components(units: List[dict]) -> List[List[int]]:
+    """Q1: split units that share one QID into groups whose evidence agrees, through any
+    chain of shared websites or source pages. Returns lists of indexes, in input order. Pure."""
+    parent = list(range(len(units)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for i in range(len(units)):
+        for j in range(i + 1, len(units)):
+            if evidence_agrees(units[i], units[j]):
+                parent[find(j)] = find(i)
+    groups: Dict[int, List[int]] = {}
+    for i in range(len(units)):
+        groups.setdefault(find(i), []).append(i)
+    return sorted(groups.values(), key=lambda g: g[0])
+
+
 # Rule 9.1, 9.3 and 10.2: same name, different units.
 def same_unit(a: dict, b: dict) -> Tuple[bool, str]:
-    """Two units are one only with a shared QID, or the same name under the same parent, or the
-    same name and website. Same name under other parents, or other types (college and campus),
-    stays separate. a and b: name, unit_type, parent_ids, qid, website."""
+    """Two units are one only with a shared QID and agreeing evidence (Q1), or the same name
+    under the same parent, or the same name and website. Same name under other parents, or
+    other types (college and campus), stays separate. a and b: name, unit_type, parent_ids,
+    qid, website, source_url."""
     if a.get("qid") and a.get("qid") == b.get("qid"):
-        return True, "same QID"
+        agree = evidence_agrees(a, b)
+        if agree:
+            return True, f"same QID and {agree} (Q1)"
+        return False, "same QID, but no shared website or source page: separate units, flagged (Q1)"
     if norm(a.get("name")) != norm(b.get("name")):
         return False, "different names"
     if a.get("unit_type") and b.get("unit_type") and a["unit_type"] != b["unit_type"] \
@@ -189,7 +259,7 @@ def same_unit(a: dict, b: dict) -> Tuple[bool, str]:
         return True, "same name under the same parent"
     if a.get("website") and a.get("website") == b.get("website"):
         return True, "same name and same website"
-    return False, "same name under different parents: separate units (rule 9.1, proposed)"
+    return False, "same name under different parents: separate units (rule 9.1, Q1)"
 
 
 # Rule 9.4: two Wikidata items for one unit.
@@ -237,14 +307,19 @@ def link_kind(parent_id: str, n_parents: int) -> str:
     return "joint_same_university" if n_parents > 1 else "single"
 
 
-def parent_links_for(parent_ids: List[str], table: Dict[str, dict] = None) -> List[dict]:
-    """One link per parent, with the rank and qualifiers of PARENT_LINK_RULES. Pure."""
+def parent_links_for(parent_ids: List[str], table: Dict[str, dict] = None,
+                     unit_type: Optional[str] = None) -> List[dict]:
+    """One link per parent, with the rank and qualifiers of PARENT_LINK_RULES. A campus's
+    links are optional (Q6: campuses are not a focus). Pure."""
     table = table or PARENT_LINK_RULES
     out = []
     for p in parent_ids:
         kind = link_kind(p, len(parent_ids))
         rule = table[kind]
-        out.append({"parent_id": p, "kind": kind, "rank": rule["rank"], "qualifiers": rule["qualifiers"]})
+        link = {"parent_id": p, "kind": kind, "rank": rule["rank"], "qualifiers": rule["qualifiers"]}
+        if unit_type == "campus":
+            link["optional"] = True
+        out.append(link)
     return out
 
 
@@ -263,16 +338,72 @@ def join_units(nodes: List[dict]) -> dict:
     return first
 
 
-# 10.6 (open): a department attached to the university, not to its school.
-def attached_to_university(unit_parent_qids: Iterable[str], university_qid: str, unit_type: str) -> Optional[str]:
-    if unit_type == "department" and university_qid in set(unit_parent_qids):
-        return f"{HELD}: a department attached to the university, not to its school (question 10.6)"
+# Q4 (10.6): a department attached to the university, not to its school.
+def url_under(url: Optional[str], base: Optional[str]) -> bool:
+    """True when url is the base page or a page below it (same host, path under the base's
+    path; a final file name such as "x.html" counts as the folder "x"). Pure."""
+    u, b = norm_url(url), norm_url(base)
+    if not u or not b:
+        return False
+    b = re.sub(r"\.(html?|php|aspx?)$", "", b)
+    return u == b or u.startswith(b + "/") or re.sub(r"\.(html?|php|aspx?)$", "", u) == b
+
+
+def _named(names: Iterable[str], page: dict) -> Optional[str]:
+    from wikidata_discover.fetcher import name_in_text
+    text = " ".join([page.get("text") or "", page.get("meta") or ""])
+    return next((n for n in names if n and name_in_text(n, text)), None)
+
+
+def school_evidence(unit: dict, school: dict, pages: List[dict], university_website: Optional[str] = None) -> Optional[str]:
+    """Q4: why a saved page shows that the department belongs to the school, else None. Pure.
+    Either the school's saved page lists the department (a page that is the school's source
+    page, or under the school's website, has the department's name), or the department's own
+    page (under its website) names the school. A school whose website is the university's
+    own home page has no pages of its own by host. unit, school: name, aliases, website,
+    source_url. pages: [{url, outcome, text, meta}] that this run saved."""
+    school_web = school.get("website")
+    if school_web and university_website and norm_url(school_web) == norm_url(university_website):
+        school_web = None
+    unit_names = [unit.get("name")] + list(unit.get("aliases") or [])
+    school_names = [school.get("name")] + list(school.get("aliases") or [])
+    for page in pages:
+        if page.get("outcome") != "ok":
+            continue
+        url = page.get("url")
+        if norm_url(url) == norm_url(school.get("source_url")) or url_under(url, school_web):
+            hit = _named(unit_names, page)
+            if hit:
+                return f"the school's saved page {url} lists '{hit}'"
+    for page in pages:
+        if page.get("outcome") == "ok" and url_under(page.get("url"), unit.get("website")):
+            hit = _named(school_names, page)
+            if hit:
+                return f"the department's own page {page.get('url')} names '{hit}'"
     return None
+
+
+def attached_to_university(unit_parent_qids: Iterable[str], university_qid: str, unit_type: str,
+                           school: Optional[str] = None, evidence: Optional[str] = None) -> Optional[str]:
+    """Q4: None unless Wikidata attaches this department to the university. Then: propose
+    P749 to the school when a saved page ties it to the school, else nothing is proposed
+    and a person checks. The existing P749 to the university is never removed. Pure."""
+    if unit_type != "department" or university_qid not in set(unit_parent_qids):
+        return None
+    if school and evidence:
+        return (f"propose P749 to {school} ({evidence}); keep the existing P749 to the university "
+                "(rule 10.6, Q4)")
+    if school:
+        return (f"check: Wikidata attaches this department to the university; no saved page ties it to "
+                f"{school}, so no P749 to the school is proposed (rule 10.6, Q4)")
+    return ("check: Wikidata attaches this department to the university and no school is known; "
+            "nothing is proposed (rule 10.6, Q4)")
 
 
 # ── discover --apply-rules: the rules on a tree from hierarchy_file.build_tree ──
 
 PROTECTED_TYPES = ("school", "campus", "department", "program")
+KEEP_DESPITE_CENTER_NAME = ("school", "department")
 
 
 def _held_qid(n: dict) -> Optional[str]:
@@ -283,24 +414,36 @@ def _held_qid(n: dict) -> Optional[str]:
     return n.get("qid")
 
 
-def apply_to_tree(tree: dict, root_qid: str) -> Dict[str, int]:
-    """Apply the decided and proposed rules to the nodes of a tree (before ids are assigned),
-    and flag every case of an open rule with HELD. Changes tree in place; returns counts.
+def apply_to_tree(tree: dict, root_qid: str,
+                  school_evidence_fn: Optional[Callable[[dict, dict], Optional[str]]] = None) -> Dict[str, int]:
+    """Apply the decided and proposed rules to the nodes of a tree (before ids are assigned).
+    Changes tree in place; returns counts. The tree comes from hierarchy_file.build_tree,
+    after the Q1 merge (hierarchy_file.merge_same_qid with by_evidence).
 
     - scope (rules 1, 6, 7, 9.2): an office, museum, library, chair, or the university itself
       is moved to left_out with its descendants. A name word alone never removes a unit typed
       school, campus, department, or program whose name also says so ("School of Library
       Science"): it is flagged instead.
-    - centers, institutes, labs (10.7): in_scope "check" and a HELD flag.
+    - centers, institutes, labs, minors (Q6, interpreted from Panos's answer, to confirm): out,
+      by name or by type "center". A unit typed school or department stays, with a flag
+      ("Institute of Fine Arts"), and so does a center that has departments or programs
+      under it in the tree (it is acting as a school).
     - wrong P31 (9.5): a flag; the type stays the one from the name and the page.
-    - one unit (one QID) under several parents (10.1, 10.3): a HELD flag naming the parents.
-    - a department attached to the university on Wikidata (10.6): a HELD flag.
+    - one QID under several parents (Q1): merged or flagged by merge_same_qid; counted here.
+    - a department attached to the university on Wikidata (Q4): school_evidence_fn(node,
+      school) says whether a saved page ties it to its school in the tree. With a reason, the
+      link to that school carries it and a P749 is proposed; without one, a person checks.
     Parent link rank and qualifiers come from PARENT_LINK_RULES (hierarchy_file.parent_links)."""
     nodes, snap = tree["nodes"], tree.get("snapshot") or {"units": {}}
     root = next(n for n in nodes if n.get("is_root"))
     by_key = {n["key"]: n for n in nodes}
-    counts = {"left_out": 0, "held_center": 0, "p31_reported": 0, "held_several_parents": 0,
-              "held_attached_to_university": 0, "name_word_checked": 0}
+    counts = {"left_out": 0, "left_out_center": 0, "center_kept_checked": 0, "p31_reported": 0,
+              "q1_merged": sum(1 for m in tree.get("merged") or [] if "(Q1)" in (m.get("merge_reason") or "")),
+              "q1_kept_apart": 0, "q4_proposed": 0, "q4_checked": 0, "name_word_checked": 0}
+    children: Dict[str, List[dict]] = {}
+    for n in nodes:
+        for k in n.get("parent_keys") or []:
+            children.setdefault(k, []).append(n)
     remove = set()
     for n in nodes:
         if n.get("is_root"):
@@ -308,6 +451,20 @@ def apply_to_tree(tree: dict, root_qid: str) -> Dict[str, int]:
         su = snap["units"].get(n.get("qid") or "") or {}
         p31 = [p.get("qid") for p in su.get("P31") or []]
         out, why = scope(n["name"], p31, root["name"], n.get("qid"), root_qid)
+        is_center = out == "no" and "Q6" in why
+        if out == "yes" and n["unit_type"] == "center":
+            out, why, is_center = "no", (f"out of scope: typed center (rule 1, Q6; {INTERPRETED})"), True
+        if is_center:
+            acting_school = any(c["unit_type"] in ("department", "program") for c in children.get(n["key"], []))
+            if n["unit_type"] in KEEP_DESPITE_CENTER_NAME or acting_school:
+                kept = n["unit_type"] if not acting_school else "a center with departments or programs under it"
+                n["flags"].append(f"check: {why}, but kept: {kept} (modeling rules)")
+                counts["center_kept_checked"] += 1
+            else:
+                remove.add(n["key"])
+                n["_why"] = f"modeling rules: {why}"
+                counts["left_out_center"] += 1
+            continue
         if out == "no":
             if n["unit_type"] in PROTECTED_TYPES and type_from_name(n["name"]) in PROTECTED_TYPES \
                     and "9.2" not in why and "rule 7" not in why:
@@ -317,18 +474,10 @@ def apply_to_tree(tree: dict, root_qid: str) -> Dict[str, int]:
                 remove.add(n["key"])
                 n["_why"] = f"modeling rules: {why}"
             continue
-        if out == HELD and n["unit_type"] not in PROTECTED_TYPES:
-            n["in_scope"] = "check"
-            n["flags"].append(f"{HELD}: {why}")
-            counts["held_center"] += 1
         why31 = p31_conflict(n["name"], [p.get("label") or "" for p in su.get("P31") or []])
         if why31:
             n["flags"].append(f"wrong P31 reported: {why31}")
             counts["p31_reported"] += 1
-        if n["unit_type"] == "department" and root_qid in {p["parent"] for p in su.get("parents") or []}:
-            n["flags"].append(f"{HELD}: Wikidata attaches this department to the university, "
-                              "not to its school (question 10.6)")
-            counts["held_attached_to_university"] += 1
     # descendants of a removed unit go with it
     changed = True
     while changed:
@@ -346,17 +495,33 @@ def apply_to_tree(tree: dict, root_qid: str) -> Dict[str, int]:
                                      "origin": n.get("origin"), "reason": n.pop("_why")})
             counts["left_out"] += 1
     tree["nodes"] = [n for n in nodes if n["key"] not in remove]
-    groups: Dict[str, List[dict]] = {}
+    # A parent that was left out is no longer a parent of a unit that stays (its other parent).
     for n in tree["nodes"]:
-        q = _held_qid(n)
-        if q and not n.get("is_root"):
-            groups.setdefault(q, []).append(n)
-    names = {n["key"]: n["name"] for n in tree["nodes"]}
-    for q, ns in groups.items():
-        parents = sorted({names.get(k, k) for n in ns for k in n.get("parent_keys") or []})
-        if len(parents) > 1:
-            for n in ns:
-                n["flags"].append(f"{HELD}: {q} sits under {len(parents)} parents ({'; '.join(parents)}); "
-                                  "one unit with several parents or several units (questions 10.1, 10.3)")
-                counts["held_several_parents"] += 1
+        n["parent_keys"] = [k for k in n.get("parent_keys") or [] if k not in remove]
+    # Q1: units on one QID that merge_same_qid kept apart.
+    held: Dict[str, int] = {}
+    for n in tree["nodes"]:
+        if not n.get("qid") and _held_qid(n):
+            held[_held_qid(n)] = held.get(_held_qid(n), 0) + 1
+    counts["q1_kept_apart"] = sum(held.values())
+    # Q4: departments that Wikidata attaches to the university.
+    for n in tree["nodes"]:
+        su = snap["units"].get(n.get("qid") or "") or {}
+        wd_parents = [p["parent"] for p in su.get("parents") or []]
+        if n["unit_type"] != "department" or root_qid not in wd_parents:
+            continue
+        schools = [by_key[k] for k in n["parent_keys"] if k in by_key and by_key[k]["unit_type"] == "school"
+                   and not by_key[k].get("is_root")]
+        if not schools:
+            n["flags"].append(attached_to_university(wd_parents, root_qid, "department"))
+            counts["q4_checked"] += 1
+            continue
+        for school in schools:
+            reason = school_evidence_fn(n, school) if school_evidence_fn else None
+            n["flags"].append(attached_to_university(wd_parents, root_qid, "department", school["name"], reason))
+            if reason:
+                n.setdefault("link_evidence", {})[school["key"]] = reason
+                counts["q4_proposed"] += 1
+            else:
+                counts["q4_checked"] += 1
     return counts

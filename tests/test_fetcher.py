@@ -559,3 +559,24 @@ def test_the_fetcher_context_checks_certificates_and_loads_the_extras():
     assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
     subjects = [dict(x[0] for x in c["subject"]).get("commonName") for c in ctx.get_ca_certs()]
     assert "InCommon RSA OV SSL CA 3" in subjects
+
+
+def test_page_meta_reads_title_description_and_og_tags_not_the_body():
+    """Rule Q3 (decided 2026-12-08): page metadata counts as evidence."""
+    from wikidata_discover import fetcher
+    html = (b"<html><head><title>NYU Shanghai</title><meta name='description' content='A partnership with "
+            b"East China Normal University'><meta property='og:site_name' content='NYU Shanghai'>"
+            b"<meta name='keywords' content='ignored words'></head><body>Welcome</body></html>")
+    meta = fetcher.page_meta(html, "text/html")
+    assert "East China Normal University" in meta and "NYU Shanghai" in meta and "ignored" not in meta
+    assert "Welcome" not in meta
+    assert fetcher.page_meta(b"%PDF-1.4", "application/pdf") == ""
+    # the visible text (and so its hash and the node version) is unchanged
+    assert "East China Normal University" not in fetcher.page_text(html, "text/html")
+
+
+def test_name_on_page_counts_a_name_found_only_in_the_metadata():
+    from wikidata_discover import subunits
+    page = {"name_check": "done", "text": "Welcome", "meta": "Partner: East China Normal University"}
+    assert subunits.name_on_page("East China Normal University", page) == "yes"
+    assert subunits.name_on_page("Stern", page) == "no"

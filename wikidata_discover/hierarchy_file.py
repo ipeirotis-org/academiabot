@@ -253,7 +253,8 @@ def parent_links(node: dict, parents: List[dict], snap: dict) -> List[dict]:
     (either side has no QID). With APPLY_RULES, rank and qualifiers come from
     modeling_rules.PARENT_LINK_RULES (each "held: rule open" until Panos decides)."""
     from wikidata_discover import modeling_rules as mr
-    ruled = {l["parent_id"]: l for l in mr.parent_links_for([p["key"] for p in parents])} if APPLY_RULES else {}
+    ruled = {l["parent_id"]: l for l in mr.parent_links_for([p["key"] for p in parents],
+                                                            unit_type=node.get("unit_type"))} if APPLY_RULES else {}
     out = []
     for p in parents:
         if not node.get("qid") or not p.get("qid"):
@@ -265,6 +266,8 @@ def parent_links(node: dict, parents: List[dict], snap: dict) -> List[dict]:
         if p["key"] in ruled:
             link.update(rank=ruled[p["key"]]["rank"], qualifiers=ruled[p["key"]]["qualifiers"],
                         kind=ruled[p["key"]]["kind"])
+            if ruled[p["key"]].get("optional"):
+                link["optional"] = True
         out.append(link)
     return out
 
@@ -504,7 +507,7 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
                              "reason": f"not placed at level 1 or 2 (snapshot depth {u.get('depth')}, "
                                        f"tree parents {', '.join(tree_parents(snap, q)) or 'none'})"})
 
-    nodes, merged = merge_same_qid(nodes)
+    nodes, merged = merge_same_qid(nodes, by_evidence=APPLY_RULES)
     _second_parents(nodes, snap, deps)
     _evidence(nodes, deps, root_qid)
     return {"snapshot": snap, "root": root, "nodes": nodes, "left_out": left_out, "lookups": lookups,
@@ -529,6 +532,9 @@ def _evidence(nodes: List[dict], deps: Deps, root_qid: str) -> None:
     if deps.pages is not None:
         cites = [{"name": n["name"], "source_url": n.get("source_url"),
                   "country_source": (n.get("country") or {}).get("source")} for n in nodes]
+        # Q1: a node merged from units under several parents keeps each parent's own source page.
+        cites += [{"name": n["name"], "source_url": url} for n in nodes
+                  for url in (n.get("parent_sources") or {}).values() if url and url != n.get("source_url")]
         got = deps.pages.cite(cites)
     else:
         got = {}
@@ -543,6 +549,13 @@ def _evidence(nodes: List[dict], deps: Deps, root_qid: str) -> None:
                                   "outcome": page.get("outcome"), "content_hash": page.get("content_hash"),
                                   "text_hash": page.get("text_hash"),
                                   "name_on_page": subunits.name_on_page(n["name"], page)})
+        for pkey, url in (n.get("parent_sources") or {}).items():
+            ppage = got.get(url) if url else None
+            if ppage and url != src:
+                n["evidence"].append({"fact": "parent link", "parent_key": pkey, "url": url,
+                                      "evidence_id": ppage.get("evidence_id"), "outcome": ppage.get("outcome"),
+                                      "content_hash": ppage.get("content_hash"), "text_hash": ppage.get("text_hash"),
+                                      "name_on_page": subunits.name_on_page(n["name"], ppage)})
         c = n.get("country") or {}
         cpage = got.get(subunits.country_url({"country_source": c.get("source")}))
         if cpage:
@@ -620,14 +633,35 @@ class SearchAligner:
                                   + "; a person decides (never merged by us)")
 
 
-def merge_same_qid(nodes: List[dict]) -> Tuple[List[dict], List[dict]]:
+def _merge_into(survivor: dict, m: dict, gone: Dict[str, dict], reason: str, keep_parents: bool) -> None:
+    survivor["aliases"] = list(dict.fromkeys((survivor.get("aliases") or []) + [m["name"]] + (m.get("aliases") or [])))
+    survivor["aliases"] = [a for a in survivor["aliases"] if a != survivor["name"]]
+    if keep_parents:      # Q1: one node with every parent, each with its own source page
+        for k in m["parent_keys"]:
+            if k not in survivor["parent_keys"]:
+                survivor["parent_keys"].append(k)
+                survivor.setdefault("parent_sources", {})[k] = m.get("source_url")
+        survivor["llm_call_ids"] = list(dict.fromkeys((survivor.get("llm_call_ids") or []) + (m.get("llm_call_ids") or [])))
+        if not survivor.get("website") and m.get("website"):
+            survivor["website"] = m["website"]
+    m["merged_into_key"], m["merged_into_name"], m["merge_reason"] = survivor["key"], survivor["name"], reason
+    gone[m["key"]] = m
+
+
+def merge_same_qid(nodes: List[dict], by_evidence: bool = False) -> Tuple[List[dict], List[dict]]:
     """Our own nodes that are one unit under two names: a node that only Wikidata gave and
     a node the LLM gave that alignment put on the same QID ("New York University Department
     of Accounting" under NYU, and Stern's "Department of Accounting"). The LLM node survives,
     under its parent; the Wikidata node's names become aliases, its children move to the
     survivor, and it is listed as merged. Two LLM nodes on one QID are not merged: both lose
     the QID and are flagged, because that is more likely a wrong choice than one unit.
+    With by_evidence (discover --apply-rules; rule Q1, decided with Panos 2026-12-08), two or
+    more LLM nodes on one QID become one node with every parent when their evidence agrees
+    (modeling_rules.evidence_components: the same website or source page, chained). Nodes
+    whose evidence does not agree stay separate, lose the QID, and are flagged; nodes that
+    agree with each other are still merged among themselves first.
     Returns (nodes, merged). Pure apart from changing the nodes passed in."""
+    from wikidata_discover import modeling_rules as mr
     groups: Dict[str, List[dict]] = {}
     for n in nodes:
         if n.get("qid") and not n.get("is_root"):
@@ -638,6 +672,34 @@ def merge_same_qid(nodes: List[dict]) -> Tuple[List[dict], List[dict]]:
             continue
         llm = [n for n in g if "llm" in n["origin"]]
         snaps = [n for n in g if n["origin"] == "snapshot"]
+        if len(llm) >= 2 and by_evidence:
+            comps = mr.evidence_components(llm)
+            survivors = []
+            for comp in comps:
+                members = [llm[i] for i in comp]
+                # The survivor carries the name and type: an academic type first ("Department of
+                # Neural Science" before the "Center for Neural Science" node), then the higher level.
+                surv = min(members, key=lambda n: (n["unit_type"] not in ("school", "department", "program", "campus"),
+                                                   n["level"], nodes.index(n)))
+                for m in members:
+                    if m is not surv:
+                        why = mr.evidence_agrees(surv, m) or "evidence agrees through another unit"
+                        _merge_into(surv, m, gone, f"one unit under several parents: same QID {q} and {why} (Q1)", True)
+                survivors.append(surv)
+            if len(survivors) == 1:
+                for m in snaps:
+                    _merge_into(survivors[0], m, gone, f"same QID {q}", False)
+                continue
+            for n in survivors:
+                n["alignment_candidates"] = (n.get("alignment_candidates") or []) + [
+                    {"qid": q, "found_by": ["merge check"], "chosen": False}]
+                n["qid"], n["search_status"] = None, "uncertain"
+                n["match_reason"] = (f"{len(survivors)} units of this tree were matched to the same item {q} "
+                                     "(" + "; ".join(x["name"] for x in survivors) + ") and share no website or "
+                                     "source page; a person decides (Q1)")
+                n["flags"].append(f"same QID {q} as another unit of this tree, with no shared website or source "
+                                  "page; QID removed until a person decides (Q1)")
+            continue
         if len(llm) >= 2:
             for n in llm:
                 n["alignment_candidates"] = (n.get("alignment_candidates") or []) + [
@@ -649,16 +711,46 @@ def merge_same_qid(nodes: List[dict]) -> Tuple[List[dict], List[dict]]:
             continue
         survivor = llm[0] if llm else max(snaps, key=lambda n: n["level"])
         for m in g:
-            if m is survivor:
-                continue
-            survivor["aliases"] = list(dict.fromkeys((survivor.get("aliases") or []) + [m["name"]] + (m.get("aliases") or [])))
-            survivor["aliases"] = [a for a in survivor["aliases"] if a != survivor["name"]]
-            m["merged_into_key"], m["merged_into_name"] = survivor["key"], survivor["name"]
-            gone[m["key"]] = m
+            if m is not survivor:
+                _merge_into(survivor, m, gone, f"same QID {q}", False)
+    def final(k):
+        while k in gone:
+            k = gone[k]["merged_into_key"]
+        return k
     for n in nodes:
-        new = [gone[k]["merged_into_key"] if k in gone else k for k in n["parent_keys"]]
+        new = [final(k) for k in n["parent_keys"]]
+        if n.get("parent_sources"):
+            n["parent_sources"] = {final(k): u for k, u in n["parent_sources"].items()}
         n["parent_keys"] = list(dict.fromkeys(k for k in new if k != n["key"])) or n["parent_keys"]
     return [n for n in nodes if n["key"] not in gone], list(gone.values())
+
+
+def school_link_evidence(node: dict, school: dict, tree: dict, deps: Deps) -> Optional[str]:
+    """Q4: does a saved page tie this department to the school? Reads the pages this run
+    saved for the department and the school, and fetches (and saves) the department's own
+    website page once. The page fetched for the website becomes evidence of the parent link."""
+    if deps.pages is None:
+        return None
+    urls = [node.get("source_url"), *(node.get("parent_sources") or {}).values(), school.get("source_url"),
+            node.get("website")]
+    urls = [u for u in dict.fromkeys(urls) if u and u.startswith("http")]
+    got = deps.pages.cite([{"name": node["name"], "source_url": u} for u in urls])
+    pages = [{"url": u, **got[u]} for u in urls if u in got]
+    root = tree["root"]
+    why = mr_school_evidence(node, school, pages, root.get("website"))
+    web = node.get("website")
+    if web in got and web != node.get("source_url") and not any(e.get("url") == web for e in node.get("evidence") or []):
+        page = got[web]
+        node.setdefault("evidence", []).append({
+            "fact": "parent link", "parent_key": school["key"], "url": web, "evidence_id": page.get("evidence_id"),
+            "outcome": page.get("outcome"), "content_hash": page.get("content_hash"),
+            "text_hash": page.get("text_hash"), "name_on_page": subunits.name_on_page(node["name"], page)})
+    return why
+
+
+def mr_school_evidence(node, school, pages, university_website):
+    from wikidata_discover import modeling_rules as mr
+    return mr.school_evidence(node, school, pages, university_website)
 
 
 # ── ids, file, rows ──────────────────────────────────────────────────────
@@ -705,6 +797,11 @@ def finish_nodes(tree: dict, ids: Dict[str, str], flags: Dict[str, List[str]], r
         }
         node["parent_links"] = [{**l, "parent_id": l.pop("parent_key")} for l in parent_links(node, [
             {"key": p["key"], "qid": p["qid"]} for p in parents], snap)]
+        for k, link in zip(n["parent_keys"], node["parent_links"]):
+            if (n.get("link_evidence") or {}).get(k):
+                link["evidence"] = n["link_evidence"][k]
+        node["evidence"] = [{**{x: y for x, y in e.items() if x != "parent_key"}, "parent_id": ids.get(e["parent_key"], e["parent_key"])}
+                            if "parent_key" in e else e for e in node["evidence"]]
         node["alignment"], node["alignment_reason"] = alignment_of(node)
         node.pop("is_root")
         node.pop("match_reason")
@@ -761,7 +858,8 @@ def hierarchy_document(root_qid: str, nodes: List[dict], tree: dict, run_id: str
             "register": register_info, "summary": summary(nodes, tree), "nodes": nodes,
             "left_out": tree["left_out"],
             "merged": [{"name": m["name"], "qid": m.get("qid"), "origin": m["origin"],
-                        "merged_into": m["merged_into_name"]} for m in tree.get("merged") or []]}
+                        "merged_into": m["merged_into_name"], "reason": m.get("merge_reason")}
+                       for m in tree.get("merged") or []]}
 
 
 NODE_ROW_FIELDS = ("node_id", "level", "name", "aliases", "unit_type", "type_source", "in_scope", "origin",
@@ -787,7 +885,8 @@ def run_university(root_qid: str, depth: int, log, store: node_register.Register
     rules = None
     if APPLY_RULES:
         from wikidata_discover import modeling_rules
-        rules = modeling_rules.apply_to_tree(tree, root_qid)
+        rules = modeling_rules.apply_to_tree(
+            tree, root_qid, school_evidence_fn=lambda n, school: school_link_evidence(n, school, tree, deps))
     tree["snapshot_path"] = log.save_text(f"hierarchy/{root_qid}/snapshot.json",
                                           json.dumps(tree["snapshot"], indent=1, sort_keys=True, ensure_ascii=False),
                                           "application/json")
