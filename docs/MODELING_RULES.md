@@ -14,7 +14,9 @@ sheet, and the export follow them. Each rule has one real example from weeks 1 t
 Schools, campuses, departments, and degree programs are in scope. Each one has its own type.
 
 Offices, museums, and libraries are out of scope. Centers, institutes, labs, and minors are
-out of scope too (section 11, Q6; interpreted from Panos's answer, to confirm).
+out of scope too (section 11, Q6; interpreted from Panos's answer, to confirm). So are
+observatories, lab facilities, and shops (section 11, Q6, extended 2026-12-08; interpreted
+from Panos's answer, to confirm).
 
 Examples:
 
@@ -327,6 +329,12 @@ Science" at NYU Abu Dhabi, and NYU's 13 study-away sites.
 - Centers, institutes, labs, and minors are out of scope. Panos did not name them, so we
   treat them as out. **Interpreted from Panos's answer, to confirm.** A unit typed school or
   department stays in, with a flag, even when its name says "institute" or "center".
+- Extended 2026-12-08, after the Caltech pilot: observatories, lab facilities, and shops
+  are out of scope like labs. **Interpreted from Panos's answer, to confirm.** The name
+  decides by a whole word ("Palomar Observatory", "Liquid NMR Facility", "Glass Shop"; not
+  "Workshop"). A unit typed "other" is also out when its source page or website is a
+  service-center or facilities page ("Mass Spectrometry", cited from the Caltech CCE
+  service-centers page). A department or program on such a page stays in.
 
 **Reason.** Panos named the levels that he wants on Wikidata. The other kinds can come back
 when he confirms.

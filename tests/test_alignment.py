@@ -405,3 +405,32 @@ def test_the_same_decision_asked_twice_at_once_is_sent_once(tmp_path, monkeypatc
     # A different prompt is not held back by the lock of another prompt.
     lh._decide_choose({"name": "Y"}, cands)
     assert len(sent) == 2
+
+
+# ── 2026-12-08: scholarly articles (no label, no P31 in the query service) ──
+
+def test_searches_keep_the_first_7_items_with_a_label_or_p31_in_service_order():
+    for q in (al.prefix_query("Electrical Engineering"), al.fulltext_query("Electrical Engineering")):
+        assert 'wikibase:limit "once"' in q and f'"{al.SEARCH_PAGE}"' in q
+        assert "rdfs:label ?anyLabel" in q and "wdt:P31 ?anyType" in q and "||" in q
+        assert "wikibase:apiOrdinal true" in q and q.endswith(f"ORDER BY ?ordinal LIMIT {al.PER_SEARCH}")
+
+
+def test_electrical_engineering_is_not_linked_to_a_scholarly_article():
+    # Caltech pilot discover-20261208T064358Z-9fd4e1: the university-name search found
+    # Q138318146 (an article on building energy demand), and the decision chose it. Q114878394
+    # and Q113877735, named in its duplicate flag, are articles too. In the query service all
+    # three have no label and no P31; Computation and Neural Systems (Q16950790) has a label
+    # and no P31, and stays.
+    found = {"prefix": [], "fulltext": ["Q113877735"], "university_name": ["Q138318146", "Q114878394"],
+             "other_names": ["Q16950790"], "website": [], "tree": []}
+    details = {q: {"qid": q, "label": None, "p31_qids": [], "p31": []} for q in ("Q138318146", "Q114878394", "Q113877735")}
+    details["Q16950790"] = {"qid": "Q16950790", "label": "Computation and Neural Systems", "p31_qids": [], "p31": []}
+    pool = al.candidate_pool(found, details, al.SEARCH_KINDS)
+    assert [c["qid"] for c in pool] == ["Q16950790"]
+    seen = []
+    out = al.align_unit({"name": "Electrical Engineering", "university": "California Institute of Technology"},
+                        searcher=None, found={**found, "other_names": []}, errors={}, details=details,
+                        choose_fn=lambda unit, cands: (seen.append(cands), {"qid": None, "duplicates": [], "reason": "none"})[1])
+    assert out["qid"] is None and out["candidates"] == [] and seen == []     # nothing left to ask about
+    assert out["status"] == "new"

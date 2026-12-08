@@ -798,8 +798,14 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   OpenAI first (gpt-4o, purpose `match`, cached per prompt). Two AI nodes on one QID lose it
   and are flagged; a Wikidata-only node on the same QID as an AI node is merged into it.
   Known gap: scholarly articles have no label and no P31 in the main query service, so the
-  P31 filter misses them (A1-040, A1-055, A1-045 linked to articles); planned fix: drop
-  candidates with no label and no P31. Known gap: a department listed under several schools
+  P31 filter misses them (A1-040, A1-055, A1-045 linked to articles). Fixed 2026-12-08: each
+  prefix and full-text search asks for 50 results and keeps, in the service's order
+  (`apiOrdinal`), the first 7 with a label or a P31 in the query service, and
+  `candidate_pool` drops any item with neither (Caltech's Electrical Engineering had been
+  linked to the article Q138318146). The search query text changed, so searches saved
+  before this fix are not reused by a replay or `--replay-searches`; they are asked again.
+  A strict replay of a run made before the fix stops at its first search: check out that
+  run's `git_commit` (in its runs row) to replay it strictly. Known gap: a department listed under several schools
   (NYU Mathematics, 5 nodes) is held for a person by the two-nodes-one-QID rule (week 7).
 - Since 2026-11-30 (review of pull request 27): when the details query fails after its
   retries (`Searcher.details_or_error`, error kind `details`), or no provider can make the

@@ -185,3 +185,18 @@ def test_q4_without_a_page_that_ties_it_to_the_school_nothing_is_proposed(world,
     torts = by_name(doc)["Department of Torts"]
     assert any(f.startswith("check:") and "no P749 to the school is proposed" in f for f in torts["flags"])
     assert "evidence" not in torts["parent_links"][0] and s["modeling_rules"]["q4_checked"] >= 1
+
+
+def test_q6_extended_observatory_shop_and_service_center_unit_are_left_out(world, monkeypatch):
+    monkeypatch.setattr(hf, "APPLY_RULES", True)
+    world.answers["Q1"] += [llm("Palomar Observatory", "other"), llm("Glass Shop", "other"),
+                            llm("Mass Spectrometry", "other", source_url="https://tu.edu/research/service-centers"),
+                            llm("Mass Spectrometry Program", "program", source_url="https://tu.edu/research/service-centers")]
+    doc, _, s = world.run()
+    names = by_name(doc)
+    for gone in ("Palomar Observatory", "Glass Shop", "Mass Spectrometry"):
+        assert gone not in names
+    assert "Mass Spectrometry Program" in names                 # a program on that page stays
+    why = {l["name"]: l["reason"] for l in doc["left_out"]}
+    assert "by its page" in why["Mass Spectrometry"] and "to confirm" in why["Glass Shop"]
+    assert s["modeling_rules"]["left_out_facility"] == 3

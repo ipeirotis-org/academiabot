@@ -54,17 +54,32 @@ def _lit(s: str) -> str:
 # wikibase:limit "once" stops the search service after one result page. Without it the
 # service follows every page: a generic name ("College of Education") then returns
 # thousands of items, and the answer arrives cut off (check 2, second try).
+#
+# Since 2026-12-08 a search asks for one page of SEARCH_PAGE results and keeps, in the
+# service's order (apiOrdinal), the first PER_SEARCH items that have a label or a P31 in the
+# query service. Scholarly articles have neither there (they live in a separate graph), so
+# they no longer fill the 7 places: in the Caltech pilot (discover-20261208T064358Z-9fd4e1)
+# 10 of the 11 hits for "Division of Engineering and Applied Science" were articles, and
+# "Electrical Engineering" was linked to one (Q138318146).
+
+SEARCH_PAGE = 50          # results asked from the search service before the filter (its maximum)
+_HAS_LABEL_OR_P31 = "FILTER(EXISTS { ?item rdfs:label ?anyLabel } || EXISTS { ?item wdt:P31 ?anyType })"
+
+
+def _search_query(service: str, limit: int) -> str:
+    return ("SELECT ?item WHERE { SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint \"www.wikidata.org\"; "
+            f"wikibase:limit \"once\"; {service} ?ordinal wikibase:apiOrdinal true. }} "
+            f"{_HAS_LABEL_OR_P31} }} ORDER BY ?ordinal LIMIT {limit}")
+
 
 def prefix_query(text: str, limit: int = PER_SEARCH) -> str:
-    return ("SELECT ?item WHERE { SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint \"www.wikidata.org\"; "
-            f"wikibase:limit \"once\"; wikibase:api \"EntitySearch\"; mwapi:search {_lit(text)}; mwapi:language \"en\"; mwapi:limit \"{limit}\". "
-            "?item wikibase:apiOutputItem mwapi:item. } }")
+    return _search_query(f"wikibase:api \"EntitySearch\"; mwapi:search {_lit(text)}; mwapi:language \"en\"; "
+                         f"mwapi:limit \"{SEARCH_PAGE}\". ?item wikibase:apiOutputItem mwapi:item.", limit)
 
 
 def fulltext_query(text: str, limit: int = PER_SEARCH) -> str:
-    return ("SELECT ?item WHERE { SERVICE wikibase:mwapi { bd:serviceParam wikibase:endpoint \"www.wikidata.org\"; "
-            f"wikibase:limit \"once\"; wikibase:api \"Search\"; mwapi:srsearch {_lit(text)}; mwapi:srlimit \"{limit}\". "
-            "?item wikibase:apiOutputItem mwapi:title. } }")
+    return _search_query(f"wikibase:api \"Search\"; mwapi:srsearch {_lit(text)}; mwapi:srlimit \"{SEARCH_PAGE}\". "
+                         "?item wikibase:apiOutputItem mwapi:title.", limit)
 
 
 def website_variants(url: Optional[str]) -> List[str]:
@@ -271,7 +286,9 @@ def candidate_pool(found: Dict[str, List[str]], details: Dict[str, dict], kinds:
                    exclude: Iterable[str] = ()) -> List[dict]:
     """The items the chosen search kinds found, each with every kind that found it, without
     categories, people, and other items that are never units, and without `exclude` (the
-    university itself, the unit's parent). Ranked (precise searches first, then the number
+    university itself, the unit's parent), and without items that have no label and no P31
+    in the query service (scholarly articles: the website and tree searches and older saved
+    searches can still bring them). Ranked (precise searches first, then the number
     of searches that found the item), then cut to MAX_CANDIDATES. Pure."""
     kinds = [k for k in SEARCH_KINDS if k in set(kinds)]
     skip = set(exclude)
@@ -281,6 +298,8 @@ def candidate_pool(found: Dict[str, List[str]], details: Dict[str, dict], kinds:
             d = details.get(q)
             if q in skip or d is None or any(p in SKIP_P31 for p in d.get("p31_qids") or []):
                 continue
+            if not d.get("label") and not d.get("p31_qids"):
+                continue      # no label and no P31 in the query service: a scholarly article
             if (d.get("label") or "").startswith("Category:"):
                 continue
             pool.setdefault(q, {**d, "found_by": []})

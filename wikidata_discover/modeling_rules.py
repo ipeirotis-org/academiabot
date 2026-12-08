@@ -30,7 +30,8 @@ HELD = "held: rule open"
 RULES: Dict[str, dict] = {
     "1_scope": {"status": "decided", "section": "1"},
     "1_centers": {"status": "decided", "section": "1, 10.7, 11 Q6",
-                  "note": "interpreted from Panos's answer, to confirm"},
+                  "note": "interpreted from Panos's answer, to confirm; since 2026-12-08 also "
+                          "observatories, lab facilities, and shops"},
     "2_types": {"status": "decided", "section": "2"},
     "3_department": {"status": "decided", "section": "3"},
     "4_program": {"status": "decided", "section": "4"},
@@ -74,6 +75,27 @@ OUT_OF_SCOPE_WORDS = {
 CENTER_WORDS = ("center", "centre", "centers", "centres", "institute", "institutes", "laboratory",
                 "laboratories", "lab", "labs", "minor")
 _CENTER_RE = re.compile(r"\b(" + "|".join(CENTER_WORDS) + r")\b")
+# Q6 extended (2026-12-08, Caltech pilot): observatories, lab facilities, and shops are out
+# like labs. A whole word in the name ("Palomar Observatory", "Liquid NMR Facility", "Glass
+# Shop"; not "Workshop"), or, for a unit typed "other", a source page or website on a
+# service-center or facilities page ("Mass Spectrometry" cited from cce.caltech.edu/research/service-centers).
+FACILITY_WORDS = ("observatory", "observatories", "facility", "facilities", "shop", "shops")
+_FACILITY_RE = re.compile(r"\b(" + "|".join(FACILITY_WORDS) + r")\b")
+_FACILITY_PAGE_RE = re.compile(r"/(service-centers?|service-facilities|core-facilities|facilities|shared-facilities)(/|$)")
+FACILITY_REASON = f"out of scope: observatory, lab facility, or shop (rule 1, Q6; {INTERPRETED})"
+
+
+def facility_by_page(unit_type: str, urls: Iterable[Optional[str]]) -> bool:
+    """True when a unit typed "other" is cited from, or lives on, a service-center or
+    facilities page (Q6 extended). Only "other": a department listed on a facilities page
+    stays a department. Pure."""
+    if unit_type != "other":
+        return False
+    for u in urls:
+        path = re.sub(r"^[a-z]+://[^/]+", "", (u or "").lower().split("?")[0].split("#")[0])
+        if _FACILITY_PAGE_RE.search(path):
+            return True
+    return False
 # A field of study named after an out-of-scope kind is not that kind ("Museum Studies" is a program).
 OUT_OF_SCOPE_FIELDS = ("museum studies", "library science", "library and information science",
                        "information and library science", "gallery studies")
@@ -128,6 +150,8 @@ def scope(name: str, p31: Iterable[str] = (), university_name: str = "",
             return "no", f"out of scope: {kind} (rule {rule})"
     if _CENTER_RE.search(n):
         return "no", f"out of scope: center, institute, lab, or minor (rule 1, Q6; {INTERPRETED})"
+    if _FACILITY_RE.search(n):
+        return "no", FACILITY_REASON
     return "yes", "school, campus, department, or program (rule 1)"
 
 
@@ -424,8 +448,9 @@ def apply_to_tree(tree: dict, root_qid: str,
       is moved to left_out with its descendants. A name word alone never removes a unit typed
       school, campus, department, or program whose name also says so ("School of Library
       Science"): it is flagged instead.
-    - centers, institutes, labs, minors (Q6, interpreted from Panos's answer, to confirm): out,
-      by name or by type "center". A unit typed school or department stays, with a flag
+    - centers, institutes, labs, minors, observatories, lab facilities, shops (Q6, interpreted
+      from Panos's answer, to confirm): out, by name or by type "center"; a unit typed "other"
+      also by a service-center or facilities page (facility_by_page). A unit typed school or department stays, with a flag
       ("Institute of Fine Arts"), and so does a center that has departments or programs
       under it in the tree (it is acting as a school).
     - wrong P31 (9.5): a flag; the type stays the one from the name and the page.
@@ -437,7 +462,7 @@ def apply_to_tree(tree: dict, root_qid: str,
     nodes, snap = tree["nodes"], tree.get("snapshot") or {"units": {}}
     root = next(n for n in nodes if n.get("is_root"))
     by_key = {n["key"]: n for n in nodes}
-    counts = {"left_out": 0, "left_out_center": 0, "center_kept_checked": 0, "p31_reported": 0,
+    counts = {"left_out": 0, "left_out_center": 0, "left_out_facility": 0, "center_kept_checked": 0, "p31_reported": 0,
               "q1_merged": sum(1 for m in tree.get("merged") or [] if "(Q1)" in (m.get("merge_reason") or "")),
               "q1_kept_apart": 0, "q4_proposed": 0, "q4_checked": 0, "name_word_checked": 0}
     children: Dict[str, List[dict]] = {}
@@ -454,6 +479,8 @@ def apply_to_tree(tree: dict, root_qid: str,
         is_center = out == "no" and "Q6" in why
         if out == "yes" and n["unit_type"] == "center":
             out, why, is_center = "no", (f"out of scope: typed center (rule 1, Q6; {INTERPRETED})"), True
+        if out == "yes" and facility_by_page(n["unit_type"], (n.get("source_url"), n.get("website"))):
+            out, why, is_center = "no", FACILITY_REASON + " (by its page)", True
         if is_center:
             acting_school = any(c["unit_type"] in ("department", "program") for c in children.get(n["key"], []))
             if n["unit_type"] in KEEP_DESPITE_CENTER_NAME or acting_school:
@@ -463,7 +490,7 @@ def apply_to_tree(tree: dict, root_qid: str,
             else:
                 remove.add(n["key"])
                 n["_why"] = f"modeling rules: {why}"
-                counts["left_out_center"] += 1
+                counts["left_out_facility" if why.startswith(FACILITY_REASON) else "left_out_center"] += 1
             continue
         if out == "no":
             if n["unit_type"] in PROTECTED_TYPES and type_from_name(n["name"]) in PROTECTED_TYPES \
