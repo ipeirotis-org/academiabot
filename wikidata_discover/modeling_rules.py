@@ -17,7 +17,7 @@ Decided with Panos, 2026-12-08 (docs/MODELING_RULES.md section 11):
   (school_evidence()); never remove the existing statement.
 - Q5 (9.4): Wikidata duplicates are flagged for a person; we never merge.
 - Q6 (1, 10.7, 10.8): campuses, schools, departments, and degree programs are in; centers,
-  institutes, labs, and minors are out (interpreted from Panos's answer, to confirm); a
+  institutes, labs, and minors are out (Decided with Panos, 2026-12-08: he confirmed it); a
   campus link is optional; study-away sites stay campuses and are not expanded.
 """
 from __future__ import annotations
@@ -30,8 +30,8 @@ HELD = "held: rule open"
 RULES: Dict[str, dict] = {
     "1_scope": {"status": "decided", "section": "1"},
     "1_centers": {"status": "decided", "section": "1, 10.7, 11 Q6",
-                  "note": "interpreted from Panos's answer, to confirm; since 2026-12-08 also "
-                          "observatories, lab facilities, and shops"},
+                  "note": "Decided with Panos, 2026-12-08; also observatories, facilities, workshops, "
+                          "athletics, places, courses that are not degree programs, governing boards"},
     "2_types": {"status": "decided", "section": "2"},
     "3_department": {"status": "decided", "section": "3"},
     "4_program": {"status": "decided", "section": "4"},
@@ -62,7 +62,9 @@ PARENT_LINK_RULES: Dict[str, dict] = {
     "joint_same_university": {"rank": "normal", "qualifiers": {}},
     "other_university": {"rank": "normal", "qualifiers": {}},
 }
-INTERPRETED = "interpreted from Panos's answer, to confirm"
+# Panos confirmed the Q6 scope on 2026-12-08. Files written before then say "interpreted from
+# Panos's answer, to confirm" in their reasons: the rule is the same, only the wording changed.
+DECIDED_Q6 = "Decided with Panos, 2026-12-08"
 
 TYPES = ("school", "campus", "department", "program", "center", "office", "other")
 
@@ -82,7 +84,7 @@ _CENTER_RE = re.compile(r"\b(" + "|".join(CENTER_WORDS) + r")\b")
 FACILITY_WORDS = ("observatory", "observatories", "facility", "facilities", "shop", "shops")
 _FACILITY_RE = re.compile(r"\b(" + "|".join(FACILITY_WORDS) + r")\b")
 _FACILITY_PAGE_RE = re.compile(r"/(service-centers?|service-facilities|core-facilities|facilities|shared-facilities)(/|$)")
-FACILITY_REASON = f"out of scope: observatory, lab facility, or shop (rule 1, Q6; {INTERPRETED})"
+FACILITY_REASON = f"out of scope: observatory, lab facility, or shop (rule 1, Q6; {DECIDED_Q6})"
 
 
 # Q6 extended again (2026-12-08, MIT run): athletics programs and sports teams, places,
@@ -90,7 +92,10 @@ FACILITY_REASON = f"out of scope: observatory, lab facility, or shop (rule 1, Q6
 # hierarchy build before level 2 (hierarchy_file.leave_out_more), so a unit left out is never
 # looked up: Wikidata types MIT Engineers "university and college sports club", and the word
 # "college" made it a school with 31 teams under it.
-INTERPRETED_Q6 = "interpreted from Panos's answer (Q6), to confirm"
+# Marks the four kinds that Q6 extended leaves out in the build (counted as left_out_q6_more).
+Q6_MORE_TAG = "rule 1, Q6 extended"
+# The same four kinds, as files written before 2026-12-08 (Panos's confirmation) word them.
+Q6_MORE_OLD = "interpreted from Panos's answer (Q6), to confirm"
 _SPORTS_P31 = ("sports team", "sports club", "athletic", "sports program", "sports league")
 _SPORTS_NAME = re.compile(r"\b(athletics|intercollegiate sports|varsity sports)\b")
 _PLACE_P31 = {"corridor", "courtyard", "quadrangle", "plaza", "square", "town square", "stadium", "arena",
@@ -112,8 +117,8 @@ _DEGREE_P31 = ("degree program", "academic degree", "doctoral program", "graduat
 def more_out_of_scope(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str] = None,
                       is_campus: bool = False) -> Optional[str]:
     """The reason a unit is out as a sports team or athletics program, a place, a course
-    that is not a degree program, or a governing board (Q6 extended, interpreted, to
-    confirm); None when it stays. A campus (typed, named, or a study-away site: is_campus)
+    that is not a degree program, or a governing board (Q6 extended, Decided with Panos,
+    2026-12-08); None when it stays. A campus (typed, named, or a study-away site: is_campus)
     is never a place. A name word alone never removes a unit whose name says department,
     school, or program ("Department of Athletics" stays). Pure."""
     n = norm(name)
@@ -121,7 +126,7 @@ def more_out_of_scope(name: str, p31_labels: Iterable[str] = (), unit_type: Opti
     named_type = type_from_name(name)
     academic_name = named_type in ("department", "school", "faculty", "program", "campus")
     degree = any(any(d in l for d in _DEGREE_P31) for l in labels)
-    tag = f"(rule 1, Q6; {INTERPRETED_Q6})"
+    tag = f"({Q6_MORE_TAG}; {DECIDED_Q6})"
     if any(any(w in l for w in _SPORTS_P31) for l in labels) or (_SPORTS_NAME.search(n) and not academic_name):
         return f"out of scope: athletics program or sports team {tag}"
     campus = is_campus or unit_type == "campus" or named_type == "campus" or any("campus" in l for l in labels)
@@ -203,7 +208,7 @@ def scope(name: str, p31: Iterable[str] = (), university_name: str = "",
             rule = "6" if kind == "office" else "1"
             return "no", f"out of scope: {kind} (rule {rule})"
     if _CENTER_RE.search(n):
-        return "no", f"out of scope: center, institute, lab, or minor (rule 1, Q6; {INTERPRETED})"
+        return "no", f"out of scope: center, institute, lab, or minor (rule 1, Q6; {DECIDED_Q6})"
     if _FACILITY_RE.search(n):
         return "no", FACILITY_REASON
     return "yes", "school, campus, department, or program (rule 1)"
@@ -502,8 +507,8 @@ def apply_to_tree(tree: dict, root_qid: str,
       is moved to left_out with its descendants. A name word alone never removes a unit typed
       school, campus, department, or program whose name also says so ("School of Library
       Science"): it is flagged instead.
-    - centers, institutes, labs, minors, observatories, lab facilities, shops (Q6, interpreted
-      from Panos's answer, to confirm): out, by name or by type "center"; a unit typed "other"
+    - centers, institutes, labs, minors, observatories, lab facilities, shops (Q6, Decided
+      with Panos, 2026-12-08): out, by name or by type "center"; a unit typed "other"
       also by a service-center or facilities page (facility_by_page). A unit typed school or department stays, with a flag
       ("Institute of Fine Arts"), and so does a center that has departments or programs
       under it in the tree (it is acting as a school).
@@ -520,7 +525,7 @@ def apply_to_tree(tree: dict, root_qid: str,
               "q1_merged": sum(1 for m in tree.get("merged") or [] if "(Q1)" in (m.get("merge_reason") or "")),
               "q1_kept_apart": 0, "q4_proposed": 0, "q4_checked": 0, "name_word_checked": 0,
               # Q6 extended (sports, places, courses, boards): left out in the build, before level 2
-              "left_out_q6_more": sum(1 for l in tree.get("left_out") or [] if INTERPRETED_Q6 in (l.get("reason") or ""))}
+              "left_out_q6_more": sum(1 for l in tree.get("left_out") or [] if Q6_MORE_TAG in (l.get("reason") or "") or Q6_MORE_OLD in (l.get("reason") or ""))}
     children: Dict[str, List[dict]] = {}
     for n in nodes:
         for k in n.get("parent_keys") or []:
@@ -534,7 +539,7 @@ def apply_to_tree(tree: dict, root_qid: str,
         out, why = scope(n["name"], p31, root["name"], n.get("qid"), root_qid)
         is_center = out == "no" and "Q6" in why
         if out == "yes" and n["unit_type"] == "center":
-            out, why, is_center = "no", (f"out of scope: typed center (rule 1, Q6; {INTERPRETED})"), True
+            out, why, is_center = "no", (f"out of scope: typed center (rule 1, Q6; {DECIDED_Q6})"), True
         if out == "yes" and facility_by_page(n["unit_type"], (n.get("source_url"), n.get("website"))):
             out, why, is_center = "no", FACILITY_REASON + " (by its page)", True
         if is_center:

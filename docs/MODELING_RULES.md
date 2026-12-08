@@ -14,11 +14,9 @@ sheet, and the export follow them. Each rule has one real example from weeks 1 t
 Schools, campuses, departments, and degree programs are in scope. Each one has its own type.
 
 Offices, museums, and libraries are out of scope. Centers, institutes, labs, and minors are
-out of scope too (section 11, Q6; interpreted from Panos's answer, to confirm). So are
-observatories, lab facilities, and shops (section 11, Q6, extended 2026-12-08; interpreted
-from Panos's answer, to confirm). So are athletics programs and sports teams, places,
-courses that are not degree programs, and governing boards (section 11, Q6, extended again
-2026-12-08 after the MIT run; interpreted from Panos's answer (Q6), to confirm).
+out of scope too. So are observatories, facilities, and workshops; athletics programs and
+sports teams; places (corridors, courtyards, buildings); courses that are not degree
+programs; and governing boards. All are decided with Panos, 2026-12-08 (section 11, Q6).
 
 Examples:
 
@@ -27,8 +25,8 @@ Examples:
 - Out of scope: the Grey Art Gallery (Q16972698) is a museum of NYU. The Elmer Holmes Bobst Library
   (Q3051566) is a library of NYU. Both are direct units of NYU in the week 3 snapshot.
 
-**Decided 2026-12-08 (section 11, Q6), interpreted from Panos's answer, to confirm:**
-centers, institutes, labs, and minors are out of scope. A unit that the LLM typed school or
+**Decided with Panos, 2026-12-08 (section 11, Q6):** centers, institutes, labs, and minors
+are out of scope. A unit that the LLM typed school or
 department stays in, even when its name says "institute" (the Institute of Fine Arts). It
 gets a flag for a person. Examples from check 1:
 
@@ -328,18 +326,23 @@ Science" at NYU Abu Dhabi, and NYU's 13 study-away sites.
 - Campuses, schools, and degree programs are in scope. Departments stay in scope.
 - Campuses are not a focus. A link to a campus is optional (`optional` on the parent link).
 - Study-away sites stay campuses. Their children are not looked up.
-- Centers, institutes, labs, and minors are out of scope. Panos did not name them, so we
-  treat them as out. **Interpreted from Panos's answer, to confirm.** A unit typed school or
+- Centers, institutes, labs, and minors are out of scope. **Decided with Panos,
+  2026-12-08.** Reason: they are not one of the levels that Panos wants on Wikidata
+  (university, school or campus, department, degree program). A unit typed school or
   department stays in, with a flag, even when its name says "institute" or "center".
-- Extended 2026-12-08, after the Caltech pilot: observatories, lab facilities, and shops
-  are out of scope like labs. **Interpreted from Panos's answer, to confirm.** The name
-  decides by a whole word ("Palomar Observatory", "Liquid NMR Facility", "Glass Shop"; not
-  "Workshop"). A unit typed "other" is also out when its source page or website is a
+- Observatories, facilities, and workshops are out of scope like labs. **Decided with
+  Panos, 2026-12-08.** Reason: they are places and services for research, not academic
+  units. We found them in the Caltech pilot. The name decides by a whole word
+  ("Palomar Observatory", "Liquid NMR Facility", "Glass Shop"). The code reads "workshop" as
+  a shop for research (a glass shop, a machine shop), so the word "Workshop" alone does not
+  remove a unit: the Iowa Writers' Workshop is a degree program. A unit typed "other" is also out when its source page or website is a
   service-center or facilities page ("Mass Spectrometry", cited from the Caltech CCE
   service-centers page). A department or program on such a page stays in.
-- Extended again 2026-12-08, after the MIT run: four more kinds are out of scope.
-  **Interpreted from Panos's answer (Q6), to confirm.** These rules apply only with
-  `discover --apply-rules`.
+- Four more kinds are out of scope (found in the MIT run). **Decided with Panos,
+  2026-12-08.** Reason: none of them is an academic unit. A team or an athletics program
+  does not teach, a place or a building is not an organization, a course is not a degree
+  program, and a board governs the university but is not one of its units. These rules
+  apply only with `discover --apply-rules`.
   - Athletics programs and sports teams: a P31 with "sports team", "sports club", or
     "athletic", or the word "Athletics" in a name that does not also say department, school,
     or program. Example: MIT Engineers (P31 "university and college sports club") and its
