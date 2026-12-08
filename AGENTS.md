@@ -969,6 +969,19 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   The cost cap is $400 since 2026-12-08 (`DEFAULT_CAP_USD`, and `CAP_USD` in the deploy script;
   Anya raised it from $250). It is a safety limit against runaway cost only, not a budget. Every
   progress line still logs the running total (`total_usd`; "cost so far" in `why`).
+- Review proposals (branch `anya-review`, 2026-12-08; not in TASKS.md or SPECS.md):
+  `python -m wikidata_discover.review_proposals FILE_OR_GS_URI... [--reuse-reads]` reads
+  hierarchy files and the snapshot next to each (`<run>/hierarchy/<QID>/snapshot.json`) and
+  writes `results/review/proposals.csv` (kinds `duplicate`, rule 9.4, and `wrong_type`, rule
+  9.5; blank `decision`, `reviewer`, `notes`, kept by `proposal_id` on a rerun) and
+  `proposal_counts.csv`. Strong: a shared website, ISNI, Ringgold, or ROR, or the same location
+  under the same parent; else weak. Only units are paired (nodes, and snapshot items typed
+  school, department, program, or campus that the rules keep). A wrong type needs our type to
+  agree with the name; a school or college typed "faculty" is never listed. Wikidata reads go
+  to `results/review/wikidata_reads/<QID>/`. Never writes to Wikidata. Test run 2026-12-08 on
+  Caltech (`discover-20261208T120653Z-e39249`) and MIT (`discover-20261208T171451Z-222805`):
+  1 strong duplicate (MIT Biology, Q104101084 and Q6716283), 2 wrong types (MIT programs typed
+  academic department), 5 pairs skipped as out of scope (telescopes, sports teams).
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
