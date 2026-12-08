@@ -895,9 +895,9 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
 - Week 8 (Anya, branch `anya-week-8` from `anya-week-7`, 2026-11-30; its pull request goes
   against `anya-week-7` until #31 is merged). `discover --depth 2` takes `--extract one|judge`.
   Default (no `--extract`): Shuo's week 6 choice, Anthropic alone with web search, 3 samples
-  (`--samples`), merged by `--merge union` (or `2of3`). Union is the default until Shuo
-  confirms his rule: his notes (`week6-verifier/shuo_decisions.md`) are not in the repo or
-  the bucket. Each sample is its own call and cache file (`SUBUNIT_SAMPLE` in the key), so
+  (`--samples`), merged by `--merge union` (or `2of3`). Union is the rule (Anya,
+  2026-12-08): a unit counts if any of the 3 samples names it. `--merge 2of3` stays as a
+  switch for now. Each sample is its own call and cache file (`SUBUNIT_SAMPLE` in the key), so
   sample 1 does not reuse a cache file made without a sample. A merged unit records
   `named_by_samples`. `--extract judge --generators A B --judge C` unions two generators and
   keeps what the judge (`judge_sampled`, sample 1) keeps.

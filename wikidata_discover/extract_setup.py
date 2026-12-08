@@ -7,8 +7,8 @@ Two modes:
          keeps the real units (LLMHelper.judge_sampled, sample 1).
 
 Merge rules for the samples of mode "one":
-  union  keep every unit that any sample names (default until Shuo confirms his rule)
-  2of3   keep a unit that at least 2 samples name (a majority of 3)
+  union  keep every unit that any sample names (the rule: decided by Anya, 2026-12-08)
+  2of3   keep a unit that at least 2 samples name (a majority of 3; kept as a switch)
 
 Each sample is its own LLM call with its own cache file: the sample number is part of the
 request, so it is in the cache key (llm_helpers.SUBUNIT_SAMPLE). Two units are the same
