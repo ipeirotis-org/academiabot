@@ -978,7 +978,7 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   with decision "approve") leave out more units, inside `hierarchy_file.leave_out_more`, so before
   level 2. `merge_same_name` joins copies of one unit (a school listed under two names was looked
   up twice, and only the schools were merged: 324 extra nodes in 6 of the 12 files). The register
-  records each copy's id as merged into the oldest id ("absorbed"). A plain `--replay` numbers
+  records each copy's id as merged into the oldest id ("absorbed_names"). A plain `--replay` numbers
   node ids from the old run's register copy, so its ids do not match the bucket register (35 of
   42 units in Caltech's `discover-20261208T120653Z-e39249`). Use `--replay RUN_ID --live-register`
   for a final file: it reads and writes today's register and `results/hierarchy`. Strict mode can

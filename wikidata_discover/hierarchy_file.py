@@ -581,10 +581,18 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
                              "reason": f"not placed at level 1 or 2 (snapshot depth {u.get('depth')}, "
                                        f"tree parents {', '.join(tree_parents(snap, q)) or 'none'})"})
 
-    nodes, merged = merge_same_qid(nodes, by_evidence=APPLY_RULES)
+    # Copies first, so two spellings of one unit on one QID are not taken for a conflict (Q1);
+    # and again after the QID merge, which brings the children of one school's copies together.
+    twins: List[dict] = []
     if APPLY_RULES:
-        nodes, twins = merge_same_name(nodes)
+        nodes, twins = merge_same_name(nodes, root["name"])
+    nodes, merged = merge_same_qid(nodes, by_evidence=APPLY_RULES)
+    merged = twins + merged
+    if APPLY_RULES:
+        nodes, twins = merge_same_name(nodes, root["name"])
         merged += twins
+        for a, b in same_name_left(nodes, root["name"]):
+            b["flags"].append(f"check: same name as another unit under this parent ({a['name']}, {a['unit_type']})")
     _second_parents(nodes, snap, deps)
     _evidence(nodes, deps, root_qid)
     return {"snapshot": snap, "root": root, "nodes": nodes, "left_out": left_out, "lookups": lookups,
@@ -802,36 +810,95 @@ def merge_same_qid(nodes: List[dict], by_evidence: bool = False) -> Tuple[List[d
     return [n for n in nodes if n["key"] not in gone], list(gone.values())
 
 
-def merge_same_name(nodes: List[dict]) -> Tuple[List[dict], List[dict]]:
-    """Week 8: the children of two schools that were merged are there twice (the school was
-    listed under two names, and each was looked up). Two LLM-named units with the same parents, the
-    same name, and the same type are one unit when they share a website or a source page
-    (modeling_rules.evidence_agrees) and do not have two different QIDs. The one with a QID,
-    else the first, survives; "absorbed" counts the others, for the id register. Returns
-    (nodes, merged). Pure apart from changing the nodes passed in."""
+_TYPE_RANK = {"school": 0, "department": 1, "campus": 2, "program": 3}
+
+
+def merge_same_name(nodes: List[dict], university: str = "") -> Tuple[List[dict], List[dict]]:
+    """Week 8: no unit twice under one parent. Units are there twice when one school was
+    listed under two or three names: each was looked up, then only the schools were merged and the
+    children of all copies stayed. Or when two samples wrote one name in two ways ("Chemistry",
+    "Department of Chemistry"). modeling_rules.one_unit decides. An LLM-named unit survives
+    before a Wikidata-only one, then one with a QID, then school, department, campus, program.
+    The survivor takes the QID; a second, different QID becomes a possible Wikidata duplicate.
+    "absorbed_names" tells the id register. Repeats until nothing changes, because two merged
+    schools bring their children together. Returns (nodes, merged). Pure apart from changing
+    the nodes passed in."""
     from wikidata_discover import modeling_rules as mr
-    gone: Dict[str, dict] = {}
-    groups: Dict[tuple, List[dict]] = {}
+    all_gone: List[dict] = []
+    while True:
+        gone: Dict[str, dict] = {}
+        groups: Dict[tuple, List[dict]] = {}
+        for n in nodes:
+            if not n.get("is_root"):
+                for k in n["parent_keys"]:
+                    words = tuple(sorted(mr.core_name(n["name"], "program", university)))
+                    groups.setdefault((k, words), []).append(n)
+        for g in groups.values():
+            g = [n for n in g if n["key"] not in gone]
+            while g:
+                comp, rest, grew = [g[0]], g[1:], True
+                while grew:                                   # everything linked to it, by any chain
+                    grew = False
+                    for m in list(rest):
+                        if any(mr.one_unit(c, m, university) for c in comp):
+                            comp.append(m)
+                            rest.remove(m)
+                            grew = True
+                g = rest
+                if len(comp) < 2:
+                    continue
+                surv = min(comp, key=lambda n: ("llm" not in n["origin"], not n.get("qid"),
+                                                _TYPE_RANK.get(n["unit_type"], 4), nodes.index(n)))
+                surv["unit_type"] = min((n["unit_type"] for n in comp), key=lambda x: _TYPE_RANK.get(x, 4))
+                for m in comp:
+                    if m is surv:
+                        continue
+                    why = mr.one_unit(surv, m, university) or "linked through another copy"
+                    if m.get("qid") and not surv.get("qid"):
+                        surv["qid"], surv["search_status"] = m["qid"], m.get("search_status")
+                        surv["match_reason"] = m.get("match_reason")
+                        surv["alignment_candidates"] = m.get("alignment_candidates") or []
+                        if m["origin"] == "snapshot":
+                            surv["origin"] = "llm and snapshot"
+                        surv["flags"] = [f for f in surv.get("flags") or []
+                                         if not f.startswith(f"same QID {m['qid']} as another unit")]
+                    elif m.get("qid") and m["qid"] != surv["qid"]:
+                        surv["wikidata_duplicates"] = list(dict.fromkeys(
+                            (surv.get("wikidata_duplicates") or []) + [m["qid"]]))
+                        surv.setdefault("flags", []).append(f"possible duplicate items on Wikidata: {m['qid']}")
+                    if not surv.get("source_url") and m.get("source_url"):
+                        surv["source_url"], surv["country"] = m["source_url"], m.get("country") or surv.get("country")
+                    _merge_into(surv, m, gone, f"listed twice under one parent: {why}", True)
+                    surv["absorbed_names"] = (surv.get("absorbed_names") or []) + [m["name"]] + (m.get("absorbed_names") or [])
+        if not gone:
+            return nodes, all_gone
+        all_gone += gone.values()
+
+        def final(k):
+            while k in gone:
+                k = gone[k]["merged_into_key"]
+            return k
+        nodes = [n for n in nodes if n["key"] not in gone]
+        for n in nodes:
+            n["parent_keys"] = [k for k in dict.fromkeys(final(k) for k in n["parent_keys"]) if k != n["key"]] \
+                or n["parent_keys"]
+            if n.get("parent_sources"):
+                n["parent_sources"] = {final(k): u for k, u in n["parent_sources"].items()}
+
+
+def same_name_left(nodes: List[dict], university: str = "") -> List[Tuple[dict, dict]]:
+    """Pairs under one parent that still have the same name words after merge_same_name: a
+    department and its degree program, or generic names with different pages. Pure."""
+    from wikidata_discover import modeling_rules as mr
+    seen: Dict[tuple, dict] = {}
+    out = []
     for n in nodes:
-        if not n.get("is_root") and "llm" in n["origin"]:
-            groups.setdefault((frozenset(n["parent_keys"]), mr.norm(n["name"]), n["unit_type"]), []).append(n)
-    for g in groups.values():
-        if len(g) < 2:
-            continue
-        for comp in mr.evidence_components(g):
-            members = [g[i] for i in comp]
-            if len(members) < 2 or len({m["qid"] for m in members if m.get("qid")}) > 1:
-                continue
-            surv = min(members, key=lambda n: (not n.get("qid"), nodes.index(n)))
-            for m in members:
-                if m is not surv:
-                    _merge_into(surv, m, gone, "same parent, name, and type, and "
-                                f"{mr.evidence_agrees(surv, m) or 'evidence agrees through another unit'}", True)
-                    surv["absorbed"] = surv.get("absorbed", 0) + 1
-    for n in nodes:
-        new = [gone[k]["merged_into_key"] if k in gone else k for k in n["parent_keys"]]
-        n["parent_keys"] = list(dict.fromkeys(new))
-    return [n for n in nodes if n["key"] not in gone], list(gone.values())
+        for k in [] if n.get("is_root") else n["parent_keys"]:
+            key = (k, tuple(sorted(mr.core_name(n["name"], "program", university))))
+            if key in seen and seen[key] is not n:
+                out.append((seen[key], n))
+            seen.setdefault(key, n)
+    return out
 
 
 def school_link_evidence(node: dict, school: dict, tree: dict, deps: Deps) -> Optional[str]:
@@ -867,7 +934,7 @@ def mr_school_evidence(node, school, pages, university_website):
 def register_units(nodes: List[dict]) -> List[dict]:
     return [{"key": n["key"], "qid": n.get("qid"), "name": n["name"], "aliases": n.get("aliases") or [],
              "parent_keys": n["parent_keys"], "website": n.get("website"), "source_url": n.get("source_url"),
-             "is_root": bool(n.get("is_root")), "absorbed": n.get("absorbed", 0)} for n in nodes]
+             "is_root": bool(n.get("is_root")), "absorbed_names": n.get("absorbed_names") or []} for n in nodes]
 
 
 def finish_nodes(tree: dict, ids: Dict[str, str], flags: Dict[str, List[str]], run_id: str,

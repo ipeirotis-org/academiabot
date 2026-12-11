@@ -176,7 +176,9 @@ def assign_ids(register: dict, units: List[dict], run_id: str) -> Tuple[Dict[str
         if u["key"] in ids or any(f.startswith("register: several entries have QID") for f in flags.get(u["key"], [])):
             continue
         parent, names, urls = primary_parent(u), _unit_names(u), _unit_urls(u, shared)
-        under = [eid for eid in entries if free(eid, u) and parent in (entries[eid].get("parents") or [])]
+        # A parent id that was merged in this pass counts as the surviving id.
+        under = [eid for eid in entries if free(eid, u)
+                 and parent in [merged.get(x, x) for x in entries[eid].get("parents") or []]]
 
         # Rule 2: same name or alias under the same parent.
         by_name = [eid for eid in under if names & set(entries[eid].get("names") or [])]
@@ -185,10 +187,11 @@ def assign_ids(register: dict, units: List[dict], run_id: str) -> Tuple[Dict[str
             if len(by_name) == 1 and unique_here:
                 take(u, by_name[0], "name under the same parent")
                 continue
-            # The run merged N copies of this unit into it (week 8, "absorbed"): its entries
+            # The run merged copies of this unit into it (week 8, "absorbed_names"): their entries
             # from before the merge are one unit. The oldest id survives, the others point to it.
-            exact = sorted(eid for eid in by_name if norm_name(entries[eid].get("name")) == norm_name(u.get("name")))
-            if u.get("absorbed") and unique_here and 1 < len(exact) <= u["absorbed"] + 1:
+            own = {norm_name(x) for x in [u.get("name"), *(u.get("absorbed_names") or [])]}
+            exact = sorted(eid for eid in by_name if norm_name(entries[eid].get("name")) in own)
+            if u.get("absorbed_names") and exact and all(run_name_count(parent, n) == 1 for n in own):
                 take(u, exact[0], "name under the same parent (copies merged)")
                 for old in exact[1:]:
                     merged[old] = exact[0]

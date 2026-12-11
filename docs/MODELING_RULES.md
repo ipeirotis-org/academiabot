@@ -397,5 +397,9 @@ The reason of each unit holds the tag "week 8 rules, 2026-12-11".
   and head of department. Q15026 is the piece of furniture. Editors used it by mistake for 109
   units below Stanford.
 - The parent's name does not give a unit its type. "Brooklyn College Heating Plant" is not a college.
-- Two units with the same parent, name, and type, and a shared website or source page, are one
-  unit. They appear when one school has two names and each was looked up.
+- No unit is listed twice under one parent (`modeling_rules.one_unit`). Copies came from two
+  places. One school had two or three names, each was looked up, and the children of every copy
+  stayed. Or two samples wrote one name in two ways ("Chemistry", "Department of Chemistry").
+  A department and the degree program of the same field stay two units, with a flag, unless they
+  have the same website. Two Wikidata items for one unit: one node keeps the first QID, and the
+  second goes to `wikidata_duplicates`.

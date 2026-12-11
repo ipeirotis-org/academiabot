@@ -221,21 +221,62 @@ def test_the_build_leaves_the_units_out_with_the_reason(world, tmp_path):
 
 def node(key, name, parents, website=None, source=None, qid=None, t="department", origin="llm"):
     return {"key": key, "name": name, "parent_keys": parents, "website": website, "source_url": source, "qid": qid,
-            "unit_type": t, "origin": origin, "aliases": [], "llm_call_ids": [], "level": 2}
+            "unit_type": t, "origin": origin, "aliases": [], "flags": [], "llm_call_ids": [], "level": 2}
 
 
 def test_copies_of_one_unit_are_merged_and_real_twins_are_kept():
     same = [node("a", "Accounting", ["s"], "https://x.edu/acc"), node("b", "Accounting", ["s"], "https://www.x.edu/acc/")]
     kept, merged = hf.merge_same_name(same)
-    assert [n["key"] for n in kept] == ["a"] and kept[0]["absorbed"] == 1 and merged[0]["key"] == "b"
+    assert [n["key"] for n in kept] == ["a"] and kept[0]["absorbed_names"] == ["Accounting"] and merged[0]["key"] == "b"
     for x, y in [
         (node("a", "Graduate Program", ["s"], "https://x.edu/1"), node("b", "Graduate Program", ["s"], "https://x.edu/2")),
         (node("a", "Economics", ["s"], "https://x.edu/e"), node("b", "Economics", ["t"], "https://x.edu/e")),
-        (node("a", "History", ["s"], "https://x.edu/h"), node("b", "History", ["s"], "https://x.edu/h", t="program")),
-        (node("a", "Music", ["s"], "https://x.edu/m", qid="Q1"), node("b", "Music", ["s"], "https://x.edu/m", qid="Q2")),
-        (node("a", "Art", ["s"]), node("b", "Art", ["s"])),
+        (node("a", "Department of History", ["s"], "https://x.edu/h"), node("b", "History", ["s"], t="program")),
+        (node("a", "Theatre (PhD)", ["s"], t="program"), node("b", "Theatre (MFA)", ["s"], t="program")),
+        (node("a", "Engineering Management", ["s"]), node("b", "Management Engineering", ["s"])),
+        (node("a", "School of Arts", ["s"], t="school"), node("b", "College of Arts", ["s"], t="school")),
     ]:
         assert len(hf.merge_same_name([x, y])[0]) == 2
+
+
+@pytest.mark.parametrize("a,b,kw", [
+    ("Chemistry", "Department of Chemistry", {}),
+    ("Archaeology", "Archaeology Program", {"t": "program"}),
+    ("Department of Orthodontics and Pediatric Dentistry (OPD)", "Orthodontics & Pediatric Dentistry", {}),
+    ("Test University Department of History", "Department of History", {}),
+])
+def test_two_spellings_of_one_unit_are_merged(a, b, kw):
+    kept, _ = hf.merge_same_name([node("a", a, ["s"], **kw), node("b", b, ["s"], **kw)], "Test University")
+    assert len(kept) == 1
+
+
+def test_a_department_and_a_program_on_one_website_are_one_department():
+    kept, _ = hf.merge_same_name([node("a", "Fine Arts", ["s"], "https://x.edu/fa", t="program"),
+                                  node("b", "Department of Fine Arts", ["s"], "https://x.edu/fa")])
+    assert len(kept) == 1 and kept[0]["unit_type"] == "department"
+
+
+def test_two_merged_schools_bring_their_children_together():
+    s1 = node("s1", "Social Sciences Division", ["root"], "https://ss.edu", t="school")
+    s2 = node("s2", "Division of the Social Sciences", ["root"], "https://ss.edu/", t="school")
+    kids = [node("a", "Committee on Education", ["s1"], t="program"), node("b", "Committee on Education", ["s2"], t="program")]
+    kept, merged = hf.merge_same_name([s1, s2, *kids])
+    assert [n["key"] for n in kept] == ["s1", "a"] and kept[1]["parent_keys"] == ["s1"] and len(merged) == 2
+
+
+def test_a_second_wikidata_item_is_recorded_not_lost():
+    kept, _ = hf.merge_same_name([node("a", "Music", ["s"], qid="Q1"), node("b", "Music", ["s"], qid="Q2", origin="snapshot")])
+    assert len(kept) == 1 and kept[0]["qid"] == "Q1" and kept[0]["wikidata_duplicates"] == ["Q2"]
+
+
+def test_the_register_follows_children_of_a_merged_school():
+    units = [unit("s1", "Social Sciences Division", "root"), unit("s2", "Division of the Social Sciences", "root"),
+             unit("k", "Committee on Education", "s2")]
+    ids, _, reg = first_run(units)
+    after = [{**unit("s1", "Social Sciences Division", "root", aliases=["Division of the Social Sciences"]),
+              "absorbed_names": ["Division of the Social Sciences"]}, unit("k", "Committee on Education", "s1")]
+    ids2, _, reg2 = nr.assign_ids(reg, after, "r2")
+    assert ids2["s1"] == ids["s1"] and ids2["k"] == ids["k"] and reg2["merged"][ids["s2"]] == ids["s1"]
 
 
 def test_the_copy_with_a_qid_survives():
@@ -252,7 +293,7 @@ def test_merged_copies_keep_the_oldest_id_and_the_others_point_to_it():
               unit("b", "Accounting", "s", source_url="https://x.edu/list")]
     ids, _, reg = first_run(copies)
     assert ids["a"] != ids["b"]
-    one = [school, {**unit("a", "Accounting", "s", source_url="https://x.edu/list"), "absorbed": 1}]
+    one = [school, {**unit("a", "Accounting", "s", source_url="https://x.edu/list"), "absorbed_names": ["Accounting"]}]
     ids2, _, reg2 = nr.assign_ids(reg, one, "r2")
     assert ids2["a"] == min(ids["a"], ids["b"])
     assert reg2["merged"][max(ids["a"], ids["b"])] == ids2["a"]

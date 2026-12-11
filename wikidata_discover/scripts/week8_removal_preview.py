@@ -72,7 +72,7 @@ def preview(doc: dict, snap: dict, exclusions: List[dict]) -> List[dict]:
                 changed = True
     left = [{**n, "key": n["node_id"], "parent_keys": list(n["parent_ids"]), "aliases": list(n.get("aliases") or [])}
             for n in nodes if n["node_id"] not in gone]
-    for m in hf.merge_same_name(left)[1]:
+    for m in hf.merge_same_name(left, doc["university_label"])[1]:
         n = next(x for x in nodes if x["node_id"] == m["key"])
         row(n, "merge", "copy of another node", f"merged into {m['merged_into_key']}: {m['merge_reason']}")
     return rows

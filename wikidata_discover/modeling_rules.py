@@ -326,6 +326,61 @@ def strip_university(name: str, university: str) -> str:
     return n[len(u):].strip() if u and n.startswith(u + " ") else n
 
 
+_DEGREE_ABBR = {"phd", "ma", "ms", "mfa", "ba", "bs", "bfa", "jd", "llm", "mba", "edd", "md", "am", "msc"}
+_GENERIC_CORE = {"", "graduate", "undergraduate", "doctoral", "phd", "masters", "master", "mba", "certificate",
+                 "general", "honors"}
+
+
+def core_name(name: str, unit_type: str, university: str = "") -> Tuple[str, ...]:
+    """The words that tell one unit from another under one parent: without the university's
+    name, small words, and, for a department or program, the words department and program
+    ("Department of Chemistry" and "Chemistry"). A bracketed abbreviation of the name goes too
+    ("... Leadership Development (CELD)"), but never a degree ("Theatre (PhD)"). Pure."""
+    s = name or ""
+    m = re.search(r"\(\s*([A-Za-z&]{2,7})\s*\)", s)
+    if m and m.group(1).lower() not in _DEGREE_ABBR:
+        rest = s[:m.start()] + " " + s[m.end():]
+        initials = "".join(w[0] for w in norm(rest).split())
+        it = iter(initials)
+        if all(c in it for c in m.group(1).lower().replace("&", "a")):
+            s = rest
+    drop = {"of", "the", "in", "for", "and"}
+    if unit_type in ("department", "program", "other"):
+        drop |= {"department", "departments", "dept", "program", "programs", "programme"}
+    return tuple(w for w in strip_university(s, university).split() if w not in drop)
+
+
+def one_unit(a: dict, b: dict, university: str = "") -> Optional[str]:
+    """Why two units under the same parent are one unit listed twice, else None. a and b:
+    name, unit_type, website, source_url, qid, origin. Pure.
+
+    - Same type and the same name words in the same order: one unit, whatever the pages say.
+      A name with nothing of its own ("Graduate Program") also needs a shared page.
+    - Same words in another order ("Social Sciences Division", "Division of the Social
+      Sciences"): also needs a shared page, one QID, or at least 5 words.
+    - Different types: only with the same website, or when one is only a Wikidata item with
+      the same name. A department and the degree program of the same field stay two units."""
+    ca, cb = (core_name(x["name"], x["unit_type"], university) for x in (a, b))
+    same_qid = bool(a.get("qid")) and a.get("qid") == b.get("qid")
+    page = evidence_agrees(a, b)
+    if sorted(ca) != sorted(cb):
+        return None
+    if a["unit_type"] != b["unit_type"]:
+        if same_qid or (page or "").startswith("same website"):
+            return page or "same QID"
+        if norm(strip_university(a["name"], university)) == norm(strip_university(b["name"], university)) \
+                and "snapshot" in (a.get("origin"), b.get("origin")):
+            return "same name, one only on Wikidata"
+        return None
+    if " ".join(ca) in _GENERIC_CORE:
+        return page
+    if ca == cb:
+        return page or "same name and type"
+    if page or same_qid or len(ca) >= 5:
+        return page or "same name words"
+    return None
+
+
 # Rule 1, 6, 7 and 9.2: scope.
 def scope(name: str, p31: Iterable[str] = (), university_name: str = "",
           unit_qid: Optional[str] = None, university_qid: Optional[str] = None) -> Tuple[str, str]:
