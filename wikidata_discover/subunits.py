@@ -187,7 +187,9 @@ class CitedPages:
             read = fetcher.read_result(result)
             eid = fetcher.record(self.log, result, names, read) if self.log is not None else None
             content = getattr(result, "content", None)
+            meta = fetcher.page_meta(content, getattr(result, "content_type", "") or "") if read[0] is not None else ""
             self.pages[url] = {"evidence_id": eid, "outcome": result.outcome, "text": read[0], "name_check": read[1],
+                               "meta": meta,
                                "content_hash": hashlib.sha256(content).hexdigest() if content is not None else None,
                                # The text's hash: nyu.edu pages put a new encrypted token in a script
                                # block on every request, so the bytes change while the text does not.
@@ -196,12 +198,15 @@ class CitedPages:
 
 
 def name_on_page(name: str, page: Optional[Dict[str, Any]]) -> str:
-    """yes or no when the page text was read, skipped when it was not (a PDF), "" without a page. Pure."""
+    """yes or no when the page text was read, skipped when it was not (a PDF), "" without a page.
+    The page's metadata (title, meta description, og tags) counts as well as its visible text
+    (rule Q3, decided with Panos 2026-12-08). Pure."""
     if not page or page.get("name_check") is None:
         return ""
     if page["name_check"] != "done":
         return "skipped"
-    return "yes" if fetcher.name_in_text(name, page.get("text") or "") else "no"
+    found = fetcher.name_in_text(name, page.get("text") or "") or fetcher.name_in_text(name, page.get("meta") or "")
+    return "yes" if found else "no"
 
 
 def csv_rows(units: List[Dict[str, Any]], unit: Dict[str, Any], provider: str,

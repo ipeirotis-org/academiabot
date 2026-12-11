@@ -14,7 +14,9 @@ sheet, and the export follow them. Each rule has one real example from weeks 1 t
 Schools, campuses, departments, and degree programs are in scope. Each one has its own type.
 
 Offices, museums, and libraries are out of scope. Centers, institutes, labs, and minors are
-out of scope too (section 11, Q6; Decided with Panos, 2026-12-08).
+out of scope too. So are observatories, facilities, and workshops; athletics programs and
+sports teams; places (corridors, courtyards, buildings); courses that are not degree
+programs; and governing boards. All are decided with Panos, 2026-12-08 (section 11, Q6).
 
 Examples:
 
@@ -326,12 +328,89 @@ Science" at NYU Abu Dhabi, and NYU's 13 study-away sites.
 - Study-away sites stay campuses. Their children are not looked up.
 - Centers, institutes, labs, and minors are out of scope. **Decided with Panos,
   2026-12-08.** Reason: they are not one of the levels that Panos wants on Wikidata
-  (university, school or campus, department, degree program). Panos confirmed this on
-  2026-12-08; before that, the rule said "interpreted from Panos's answer, to confirm". A
-  unit typed school or department stays in, with a flag, even when its name says
-  "institute" or "center".
+  (university, school or campus, department, degree program). A unit typed school or
+  department stays in, with a flag, even when its name says "institute" or "center".
+- Observatories, facilities, and workshops are out of scope like labs. **Decided with
+  Panos, 2026-12-08.** Reason: they are places and services for research, not academic
+  units. We found them in the Caltech pilot. The name decides by a whole word
+  ("Palomar Observatory", "Liquid NMR Facility", "Glass Shop"). The code reads "workshop" as
+  a shop for research (a glass shop, a machine shop), so the word "Workshop" alone does not
+  remove a unit: the Iowa Writers' Workshop is a degree program. A unit typed "other" is also out when its source page or website is a
+  service-center or facilities page ("Mass Spectrometry", cited from the Caltech CCE
+  service-centers page). A department or program on such a page stays in.
+- Four more kinds are out of scope (found in the MIT run). **Decided with Panos,
+  2026-12-08.** Reason: none of them is an academic unit. A team or an athletics program
+  does not teach, a place or a building is not an organization, a course is not a degree
+  program, and a board governs the university but is not one of its units. These rules
+  apply only with `discover --apply-rules`.
+  - Athletics programs and sports teams: a P31 with "sports team", "sports club", or
+    "athletic", or the word "Athletics" in a name that does not also say department, school,
+    or program. Example: MIT Engineers (P31 "university and college sports club") and its
+    31 teams. "Athletic Training" (a degree program) and the Department of Physical
+    Education stay in.
+  - Places: a P31 such as corridor, courtyard, quadrangle, plaza, stadium, arena, or
+    residence hall, or "geographic location" with no academic P31. Examples: the Infinite
+    Corridor and Killian Court. Buildings were already out (section 6). A campus is never a
+    place: a unit typed or named campus, with a P31 that says campus, or a study-away site.
+  - Courses that are not degree programs: a P31 such as course or online course, or
+    "(Wikiversity course)" in the name. Examples: MIT Bootcamps, "Introduction to
+    Brain-Computer Interfaces (Wikiversity course)". A unit with a degree program P31 stays in.
+  - Governing boards, like offices: a P31 such as board of directors or board of trustees,
+    or "Board of Trustees" or "Board of Regents" in the name. Example: the MIT Corporation.
+- These four kinds are left out when the tree is built, before level 2. So a unit left out
+  is never looked up, whatever its Wikidata type says. Before this rule, the word "college"
+  in "university and college sports club" made MIT Engineers a school, and its lookup cost
+  about $3.50.
+- A Wikidata item with a doctoral, graduate, or academic program P31 is typed program
+  (the MIT-WHOI Joint Program). A P31 that also says school, college, faculty, or
+  department keeps that type (Harvard-MIT HST is "medical school | doctoral program").
+- Checked on the 1,519 us-tier1 snapshots (2026-12-08): the rule catches 72 places, 70
+  sports teams or athletics programs, 12 boards, and 5 courses. Only 5 are not plainly
+  non-academic: 3 residence halls with "college" in the name, and the Lushootseed Language
+  Institute (twice). Other rules already left all 5 out (buildings and Q6 centers).
 
 **Reason.** Panos named the levels that he wants on Wikidata. The other kinds can come back
 when he confirms.
 
 Decided with Panos, 2026-12-08.
+
+## 12. Week 8 additions (Anya, 2026-12-11)
+
+The CUNY run showed units that no rule left out. These kinds are out with `--apply-rules`.
+The reason of each unit holds the tag "week 8 rules, 2026-12-11".
+
+| Kind | Applies to | Status |
+|---|---|---|
+| Administrative divisions | type "other", and every word of "Division of ..." is administrative | rule 6 |
+| Endowed chairs and positions | any type | rule 7 |
+| Offices named department (Student Affairs; Public Safety) | any type | rule 6 |
+| K-12 schools | any type but department, program, and campus | **Decided, 2026-12-11** |
+| Continuing education divisions | type "other", with no school, department, or program below it on Wikidata | **Decided, 2026-12-11** |
+| Clinics (law clinics, legal services, health clinics), at every university; never a department or a degree program | any type but department and campus | **Decided, 2026-12-11** |
+| Archives and buildings | type "other", or a unit only Wikidata names | Anya |
+| Media and publishing; foundations, unions, associations | type "other" | Anya |
+| Units in `wikidata_discover/data/exclusions.csv` | only rows with the decision "approve" | Anya, one by one |
+
+**Decided, 2026-12-11.** These three kinds are out of scope:
+
+- **K-12 schools.** Reason: they teach children. They are not part of the university's degree programs.
+- **Continuing education without a degree.** Reason: it offers courses but grants no degrees. A
+  unit that grants degrees stays.
+- **Clinics.** Reason: they give a service or practical training (law students may take them for course credit), but
+  they aren't departments or degree programs.
+
+The rules did not change on that date, only their status. The 12 final files of week 8 were
+written before. Their reasons still say "to confirm with Panos", which means the same rule.
+
+- An academic division always stays: Caltech's six divisions, Chicago's divisions. A school of
+  professional studies or an extension school that grants degrees stays.
+- Rule 7 now also reads the Wikidata types chair (Q15026), lecturer, adjunct professor, dean,
+  and head of department. Q15026 is the piece of furniture. Editors used it by mistake for 109
+  units below Stanford.
+- The parent's name does not give a unit its type. "Brooklyn College Heating Plant" is not a college.
+- No unit is listed twice under one parent (`modeling_rules.one_unit`). Copies came from two
+  places. One school had two or three names, each was looked up, and the children of every copy
+  stayed. Or two samples wrote one name in two ways ("Chemistry", "Department of Chemistry").
+  A department and the degree program of the same field stay two units, with a flag, unless they
+  have the same website. Two Wikidata items for one unit: one node keeps the first QID, and the
+  second goes to `wikidata_duplicates`.

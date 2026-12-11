@@ -28,6 +28,21 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 # them alone: no other provider is asked, for extraction or for matching.
 PROVIDERS = ("openai", "anthropic", "gemini")
 ONLY_PROVIDER = None
+
+# Week 8 replay: with REPLAY_STRICT on, nothing may be sent. The guards in
+# sparql_helpers._get, fetcher.fetch, and the LLM clients raise ReplayMiss.
+REPLAY_STRICT = False
+
+
+class ReplayMiss(BaseException):
+    """A strict replay needed an input that is not in the run folder. A BaseException,
+    so the handlers that catch Exception (a failed lookup or search does not stop the
+    file) cannot turn a miss into a silent difference."""
+
+
+def check_replay(what: str) -> None:
+    if REPLAY_STRICT:
+        raise ReplayMiss(f"strict replay: {what} would be sent; it is not in the run folder")
 SPARQL_ENDPOINT = "https://query.wikidata.org/sparql"
 
 # All output files (CSV, QuickStatements, harvest JSON, reports, LLM cache) go here

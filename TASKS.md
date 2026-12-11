@@ -359,7 +359,7 @@ questions. It needs at least 5 real cases, each with the decision and the reason
 
 **You do yourself:** Give the run ids to Shuo.
 
-- [ ] **Hand to Panos:** the 12 hierarchy files and the summary table.
+- [x] **Hand to Panos:** the 12 hierarchy files and the summary table.
 
 ### Anya, week 9 (Dec 4 to 10): a correct export
 

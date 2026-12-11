@@ -62,8 +62,9 @@ def answers():
 
 
 class FakePages:
-    def __init__(self):
+    def __init__(self, texts=None):
         self.cited = []
+        self.texts = texts or {}
 
     def cite(self, units):
         out = {}
@@ -71,7 +72,8 @@ class FakePages:
             for url in [u.get("source_url"), u.get("country_source")]:
                 if url and url.startswith("http"):
                     self.cited.append(url)
-                    out[url] = {"evidence_id": "ev-" + url, "outcome": "ok", "text": u["name"], "name_check": "done"}
+                    out[url] = {"evidence_id": "ev-" + url, "outcome": "ok", "text": self.texts.get(url, u["name"]),
+                                "name_check": "done", "meta": ""}
         return out
 
 
@@ -96,7 +98,7 @@ class World:
 
     def deps(self):
         return hf.Deps(take_snapshot=lambda q: json.loads(json.dumps(self.snap)), fetch_unit=self.fetch_unit,
-                       extract=self.extract, pages=FakePages(),
+                       extract=self.extract, pages=FakePages(getattr(self, "page_texts", None)),
                        countries=lambda qids: {q: {"qid": "Q30", "label": "United States"} for q in qids},
                        is_university=lambda q: q == "Q99", study_away=self.study_away)
 
@@ -316,3 +318,18 @@ def test_cited_pages_record_both_hashes():
     pages = subunits.CitedPages(None, fetch=lambda url: r)
     got = pages.cite([{"name": "School of Art", "source_url": "https://u.edu"}])["https://u.edu"]
     assert got["content_hash"] and got["text_hash"] and got["content_hash"] != got["text_hash"]
+
+
+def test_cited_pages_keep_the_metadata_apart_so_the_text_hash_does_not_change():
+    """Rule Q3: the metadata is read for the name check, but the saved text and its hash stay."""
+    import hashlib
+    from wikidata_discover import subunits
+    from wikidata_discover.fetcher import FetchResult
+    r = FetchResult(url="https://u.edu", outcome="ok")
+    r.content, r.content_type, r.http_status = (b"<html><head><meta property='og:title' content='Music Dept'>"
+                                                b"</head><body>School of Art</body></html>", "text/html", 200)
+    got = subunits.CitedPages(None, fetch=lambda url: r).cite([{"name": "Music Dept", "source_url": "https://u.edu"}])
+    page = got["https://u.edu"]
+    assert page["meta"] == "Music Dept" and page["text"] == "School of Art"
+    assert page["text_hash"] == hashlib.sha256(b"School of Art").hexdigest()
+    assert subunits.name_on_page("Music Dept", page) == "yes"

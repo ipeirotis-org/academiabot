@@ -280,7 +280,10 @@ def open_connection(scheme: str, host: str, port: int, ip: str, timeout: float):
 def fetch(url: str, *, resolve: Callable = socket.getaddrinfo, connect: Callable = None,
           max_redirects: int = MAX_REDIRECTS, max_bytes: int = MAX_BYTES,
           max_seconds: float = MAX_SECONDS, clock: Callable[[], float] = time.monotonic) -> FetchResult:
-    """Fetch one cited URL under the rules above. Never raises for a bad URL or server."""
+    """Fetch one cited URL under the rules above. Never raises for a bad URL or server
+    (a strict replay raises ReplayMiss before anything is sent)."""
+    from wikidata_discover import config
+    config.check_replay(f"a page fetch ({url})")
     connect = connect or open_connection
     start = clock()
     result = FetchResult(url=url, outcome="error")
@@ -409,6 +412,27 @@ def page_text(content: Optional[bytes], content_type: str = "") -> str:
     for tag in soup(["script", "style", "noscript", "template"]):
         tag.decompose()
     return " ".join(soup.get_text(" ").split())
+
+
+META_NAMES = ("description", "og:title", "og:description", "og:site_name", "twitter:title",
+              "twitter:description")
+
+
+def page_meta(content: Optional[bytes], content_type: str = "") -> str:
+    """The page's metadata as text: the <title>, the meta description, and the og and twitter
+    title, description, and site name (rule Q3, decided with Panos 2026-12-08: metadata counts
+    as evidence). Kept apart from the visible text, so the text and its hash do not change.
+    Empty for a page that is not HTML. Pure."""
+    if not content or media_type(content_type) not in HTML_TYPES and media_type(content_type):
+        return ""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(decode_page(content, content_type), "html.parser")
+    parts = [soup.title.get_text(" ") if soup.title else ""]
+    for tag in soup.find_all("meta"):
+        key = (tag.get("name") or tag.get("property") or "").strip().lower()
+        if key in META_NAMES and tag.get("content"):
+            parts.append(tag["content"])
+    return " | ".join(" ".join(p.split()) for p in parts if p and p.strip())
 
 
 def page_text_or_skip(content: bytes, content_type: str) -> Tuple[str, str]:

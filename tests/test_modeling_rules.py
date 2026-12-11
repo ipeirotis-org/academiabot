@@ -216,3 +216,22 @@ def test_a_field_of_study_named_after_a_museum_or_library_is_in_scope():
     assert mr.scope("Museum Studies")[0] == "yes"
     assert mr.scope("School of Library and Information Science")[0] == "yes"
     assert mr.scope("Grey Art Gallery")[0] == "no"
+
+
+def test_q6_extended_observatories_facilities_and_shops_are_out_decided_with_panos():
+    for name in ("Palomar Observatory", "Caltech Optical Observatories (COO)", "Liquid NMR Facility",
+                 "Electron Paramagnetic Resonance (EPR) Facility", "Glass Shop", "Machine Shop"):
+        out, why = mr.scope(name)
+        assert out == "no" and "Q6" in why and "Decided with Panos, 2026-12-08" in why and "observatory" in why, name
+    # whole words only: a workshop or a shopping street is not a shop
+    assert mr.scope("Writing Workshop Program")[0] == "yes"
+    assert mr.scope("Department of Economics")[0] == "yes"
+
+
+def test_q6_extended_an_other_unit_on_a_service_center_page_is_a_facility():
+    page = "https://cce.caltech.edu/research/service-centers"
+    assert mr.facility_by_page("other", [page, None])                     # "Mass Spectrometry"
+    assert mr.facility_by_page("other", ["https://www.pma.caltech.edu/facilities"])
+    assert not mr.facility_by_page("department", [page])                  # only units typed "other"
+    assert not mr.facility_by_page("other", ["https://cce.caltech.edu/research/chemical-engineering"])
+    assert not mr.facility_by_page("other", ["https://facilities.tu.edu/"])  # a host name is not a page path

@@ -23,14 +23,15 @@ Decided with Panos, 2026-12-08 (docs/MODELING_RULES.md section 11):
 from __future__ import annotations
 
 import re
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 HELD = "held: rule open"
 
 RULES: Dict[str, dict] = {
     "1_scope": {"status": "decided", "section": "1"},
     "1_centers": {"status": "decided", "section": "1, 10.7, 11 Q6",
-                  "note": "Decided with Panos, 2026-12-08"},
+                  "note": "Decided with Panos, 2026-12-08; also observatories, facilities, workshops, "
+                          "athletics, places, courses that are not degree programs, governing boards"},
     "2_types": {"status": "decided", "section": "2"},
     "3_department": {"status": "decided", "section": "3"},
     "4_program": {"status": "decided", "section": "4"},
@@ -76,10 +77,224 @@ OUT_OF_SCOPE_WORDS = {
 CENTER_WORDS = ("center", "centre", "centers", "centres", "institute", "institutes", "laboratory",
                 "laboratories", "lab", "labs", "minor")
 _CENTER_RE = re.compile(r"\b(" + "|".join(CENTER_WORDS) + r")\b")
+# Q6 extended (2026-12-08, Caltech pilot): observatories, lab facilities, and shops are out
+# like labs. A whole word in the name ("Palomar Observatory", "Liquid NMR Facility", "Glass
+# Shop"; not "Workshop"), or, for a unit typed "other", a source page or website on a
+# service-center or facilities page ("Mass Spectrometry" cited from cce.caltech.edu/research/service-centers).
+FACILITY_WORDS = ("observatory", "observatories", "facility", "facilities", "shop", "shops")
+_FACILITY_RE = re.compile(r"\b(" + "|".join(FACILITY_WORDS) + r")\b")
+_FACILITY_PAGE_RE = re.compile(r"/(service-centers?|service-facilities|core-facilities|facilities|shared-facilities)(/|$)")
+FACILITY_REASON = f"out of scope: observatory, lab facility, or shop (rule 1, Q6; {DECIDED_Q6})"
+
+
+# Q6 extended again (2026-12-08, MIT run): athletics programs and sports teams, places,
+# courses that are not degree programs, and governing boards are out. Applied in the
+# hierarchy build before level 2 (hierarchy_file.leave_out_more), so a unit left out is never
+# looked up: Wikidata types MIT Engineers "university and college sports club", and the word
+# "college" made it a school with 31 teams under it.
+# Marks the four kinds that Q6 extended leaves out in the build (counted as left_out_q6_more).
+Q6_MORE_TAG = "rule 1, Q6 extended"
+# The same four kinds, as files written before 2026-12-08 (Panos's confirmation) word them.
+Q6_MORE_OLD = "interpreted from Panos's answer (Q6), to confirm"
+_SPORTS_P31 = ("sports team", "sports club", "athletic", "sports program", "sports league")
+_SPORTS_NAME = re.compile(r"\b(athletics|intercollegiate sports|varsity sports)\b")
+_PLACE_P31 = {"corridor", "courtyard", "quadrangle", "plaza", "square", "town square", "stadium", "arena",
+              "sports venue", "residence hall", "dormitory", "student housing", "park", "garden",
+              "street", "tunnel", "lawn"}
+_PLACE_GENERIC_P31 = {"geographic location", "location", "place"}
+_COURSE_P31 = {"course", "online course", "massive open online course", "academic course", "training course"}
+_COURSE_NAME = re.compile(r"\bwikiversity\b|\(\s*[^)]*\bcourse\)")
+_BOARD_P31 = ("board of directors", "board of trustees", "board of regents", "board of governors",
+              "board of visitors", "governing body", "board of overseers")
+_BOARD_NAME = re.compile(r"\bboard of (trustees|regents|governors|directors|visitors|overseers)\b")
+# P31 words that mark a real academic unit: such a unit is never a "place" by a generic P31.
+_ACADEMIC_P31 = ("department", "school", "faculty", "college", "university", "campus", "program", "programme",
+                 "institute", "academic", "division")
+_DEGREE_P31 = ("degree program", "academic degree", "doctoral program", "graduate program", "master's program",
+               "academic program", "study program")
+
+
+def more_out_of_scope(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str] = None,
+                      is_campus: bool = False) -> Optional[str]:
+    """The reason a unit is out as a sports team or athletics program, a place, a course
+    that is not a degree program, or a governing board (Q6 extended, Decided with Panos,
+    2026-12-08); None when it stays. A campus (typed, named, or a study-away site: is_campus)
+    is never a place. A name word alone never removes a unit whose name says department,
+    school, or program ("Department of Athletics" stays). Pure."""
+    n = norm(name)
+    labels = [(l or "").lower().strip() for l in p31_labels]
+    named_type = type_from_name(name)
+    academic_name = named_type in ("department", "school", "faculty", "program", "campus")
+    degree = any(any(d in l for d in _DEGREE_P31) for l in labels)
+    tag = f"({Q6_MORE_TAG}; {DECIDED_Q6})"
+    if any(any(w in l for w in _SPORTS_P31) for l in labels) or (_SPORTS_NAME.search(n) and not academic_name):
+        return f"out of scope: athletics program or sports team {tag}"
+    campus = is_campus or unit_type == "campus" or named_type == "campus" or any("campus" in l for l in labels)
+    if not campus:
+        if any(l in _PLACE_P31 for l in labels):
+            return f"out of scope: a place, not a unit {tag}"
+        if any(l in _PLACE_GENERIC_P31 for l in labels) and not any(
+                any(a in l for a in _ACADEMIC_P31) for l in labels):
+            return f"out of scope: a place, not a unit {tag}"
+    if not degree and (any(l in _COURSE_P31 for l in labels)
+                       or (_COURSE_NAME.search((name or "").lower()) and not academic_name)):
+        return f"out of scope: a course, not a degree program {tag}"
+    if any(any(b in l for b in _BOARD_P31) for l in labels) or _BOARD_NAME.search(n):
+        return f"out of scope: a governing board, like an office {tag}"
+    return None
+
+
+def facility_by_page(unit_type: str, urls: Iterable[Optional[str]]) -> bool:
+    """True when a unit typed "other" is cited from, or lives on, a service-center or
+    facilities page (Q6 extended). Only "other": a department listed on a facilities page
+    stays a department. Pure."""
+    if unit_type != "other":
+        return False
+    for u in urls:
+        path = re.sub(r"^[a-z]+://[^/]+", "", (u or "").lower().split("?")[0].split("#")[0])
+        if _FACILITY_PAGE_RE.search(path):
+            return True
+    return False
 # A field of study named after an out-of-scope kind is not that kind ("Museum Studies" is a program).
 OUT_OF_SCOPE_FIELDS = ("museum studies", "library science", "library and information science",
                        "information and library science", "gallery studies")
-CHAIR_P31 = {"Q1363750"}  # chair (professorship)
+# Positions, not units (rule 7). Q1363750 is the named professorship. Q15026 is the chair one
+# sits on: Wikidata editors typed over 100 Stanford professorships with it by mistake.
+CHAIR_P31 = {"Q1363750", "Q15026", "Q1569495", "Q30587619", "Q723682", "Q4182948"}
+CHAIR_P31_LABELS = {"chair", "lecturer", "adjunct professor in north america", "dean", "head of department"}
+
+# ── Week 8 additions (2026-12-11, after the CUNY run) ────────────────────
+# Applied with Q6 extended, before level 2 (hierarchy_file.leave_out_more). W8_TAG marks them.
+W8_TAG = "week 8 rules, 2026-12-11"
+# K-12, continuing education, and clinics. Files written before say "to confirm with Panos":
+# the rule is the same, only the wording changed.
+W8_DECIDED = "Decided, 2026-12-11"
+_CHAIR_NAME = re.compile(r"\b(professorship|lectureship|lecturership|endowed chair|endowed directorship)\b|\bchair in\b")
+# A "Division of ..." is administrative only when EVERY word of its name is in this list and
+# it holds an administrative phrase. "Division of Engineering and Applied Science" has other
+# words, so it can never match.
+_ADMIN_WORDS = set("""division office of for the and academic affairs administration administrative
+    finance financial business enrollment management advancement institutional communications
+    external relations student success development information technology services""".split())
+_ADMIN_PHRASE = re.compile(r"\b(academic affairs|administration|enrollment|advancement|external (affairs|relations)"
+                           r"|information technology|student (affairs|success|development|services)"
+                           r"|finance and business|business and finance)\b")
+_CONT_ED = re.compile(r"\bcontinuing education\b|^division of adult\b")
+_K12_NAME = re.compile(r"\b(high school|elementary school|campus schools|nursery school|high school district)$")
+_K12_P31 = {"high school", "elementary school", "primary school", "middle school", "secondary school",
+            "nursery school", "high school in the united states", "elementary school in the united states",
+            "school district"}
+_MEDIA_NAME = re.compile(r"\b(podcast|tv|radio|press|publishing|journal|law review|journalism review|newspaper|academic works)\b")
+_MEDIA_P31 = {"podcast show", "podcast", "publishing house", "publisher", "television station", "radio station",
+              "student newspaper", "newspaper", "magazine", "academic journal", "institutional repository"}
+_ORG_NAME = re.compile(r"\bfoundation$|^research foundation\b|^geology foundation\b|\bassociation\b|\bstaff congress\b")
+_ORG_P31 = {"trade union", "labor union", "local union", "learned society"}
+_BUILDING_NAME = re.compile(r"\b(heating plant|health clinic|playhouse|archives?|special collections)\b")
+
+
+# Clinics (Decided, 2026-12-11): law clinics, legal services, and health
+# clinics run as a service. The whole word "clinic": "Clinical Psychology" never matches.
+_CLINIC_NAME = re.compile(r"\bclinics?\b(?! (management|administration))|\blegal (services|aid)\b")
+_CLINIC_P31 = {"legal clinic", "clinic", "free clinic", "health clinic", "legal aid society"}
+_CLINIC_PAGE = re.compile(r"/clinics?(/|$)")
+_DEGREE_NAME = re.compile(r"\b(phd|ph d|doctor|doctorate|doctoral|master|masters|bachelor|bachelors|degree|mba|jd|llm|ma|ms|ba|bs)\b")
+
+
+def is_clinic(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str] = None,
+              website: Optional[str] = None) -> bool:
+    """A clinic at any university, by the whole word in its name, its Wikidata type, or its own
+    web address (.../clinics). A department, a school named as one ("Cleveland Clinic Lerner College of
+    Medicine"), and a degree program are not clinics. Pure."""
+    n = norm(name)
+    labels = {(l or "").lower().strip() for l in p31_labels}
+    if unit_type in ("department", "campus") or type_from_name(name) in ("department", "school", "faculty"):
+        # "Brooklyn College Health Clinic": the college is its parent; Wikidata's type decides.
+        return bool(labels & _CLINIC_P31) and unit_type != "department"
+    if _DEGREE_NAME.search(n.replace("master s", "masters")) or any(any(d in l for d in _DEGREE_P31) for l in labels):
+        return False
+    if labels & _CLINIC_P31 or _CLINIC_NAME.search(n):
+        return True
+    return unit_type in ("program", "other") and bool(_CLINIC_PAGE.search(
+        re.sub(r"^[a-z]+://[^/]+", "", (website or "").lower().split("?")[0].split("#")[0])))
+
+
+def is_admin_division(name: str) -> bool:
+    """"Division of Enrollment Management": yes. "Division of Engineering and Applied
+    Science", "Biological Sciences Division", "Division of Administration of Justice": no. Pure."""
+    n = norm(name)
+    return bool(re.match(r"division (of|for) ", n)) and set(n.split()) <= _ADMIN_WORDS and bool(_ADMIN_PHRASE.search(n))
+
+
+def is_continuing_education(name: str) -> bool:
+    """A name of a continuing or adult education division. Pure."""
+    return bool(_CONT_ED.search(norm(name)))
+
+
+def strip_parent_name(label: str, parent_name: str) -> str:
+    """The label without its parent's name, for reading the type words: the "College" of
+    "Brooklyn College Heating Plant" is the parent's. Unchanged when nothing would be left, or
+    when "of" follows (a longer name: "Columbia College of Physicians"). Pure."""
+    p = re.sub(r"^the\s+", "", (parent_name or "").strip(), flags=re.I)
+    if not p:
+        return label
+    s = re.sub(r"(\bthe\s+)?\b" + re.escape(p) + r"\b(?!\s+of\b)", " ", label or "", flags=re.I)
+    s = re.sub(r"\s+", " ", s).strip(" ,.-")
+    return s or label
+
+
+def week8_out(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str] = None, p31_qids: Iterable[str] = (),
+              wikidata_only: bool = False, has_academic_children: bool = False,
+              website: Optional[str] = None) -> Optional[str]:
+    """The reason a unit is out by the week 8 additions, or None. Most kinds look only at a unit
+    typed "other", so a school, department, or program is never removed by a name word. Pure."""
+    n = norm(name)
+    labels = {(l or "").lower().strip() for l in p31_labels}
+    other = unit_type == "other"
+    tag = f"({W8_TAG})"
+    if set(p31_qids) & CHAIR_P31 or (_CHAIR_NAME.search(n) and not n.startswith(("department", "school", "program"))):
+        return f"out of scope: endowed chair or position, not a unit (rule 7; {W8_TAG})"
+    degree = any(any(d in l for d in _DEGREE_P31) for l in labels)
+    if (labels & _K12_P31 or _K12_NAME.search(n)) and unit_type not in ("department", "program", "campus") and not degree:
+        return f"out of scope: a school for children, K-12 ({W8_TAG}; {W8_DECIDED})"
+    if is_clinic(name, p31_labels, unit_type, website):
+        return f"out of scope: clinic, not a degree program ({W8_TAG}; {W8_DECIDED})"
+    if n == "department of student affairs" or (n.endswith("public safety department") and wikidata_only):
+        return f"out of scope: office (rule 6; {W8_TAG})"
+    if (other or (wikidata_only and unit_type not in ("department", "program"))) and _BUILDING_NAME.search(n):
+        return f"out of scope: archive or building {tag}"
+    if not other:
+        return None
+    if is_continuing_education(name) and not has_academic_children:
+        return f"out of scope: continuing education division that grants no degrees ({W8_TAG}; {W8_DECIDED})"
+    if is_admin_division(name):
+        return f"out of scope: administrative division (rule 6; {W8_TAG})"
+    if labels & _ORG_P31 or _ORG_NAME.search(n):
+        return f"out of scope: foundation, union, or association {tag}"
+    if labels & _MEDIA_P31 or _MEDIA_NAME.search(n):
+        return f"out of scope: media or publishing {tag}"
+    return None
+
+
+def flagged_by_list(rows: Iterable[dict], university_qid: str, parent_name: str, name: str) -> Optional[str]:
+    """A flag for a unit the reviewer kept but is not sure of: decision "flag", or a kept
+    ("strike") row whose recommendation is "unsure". Pure."""
+    for r in rows:
+        d = (r.get("decision") or "").strip().lower()
+        if (d == "flag" or (d == "strike" and (r.get("recommendation") or "") == "unsure")) \
+                and r.get("university_qid") == university_qid \
+                and norm(r.get("parent") or "") == norm(parent_name) and norm(r.get("name") or "") == norm(name):
+            return f"check: kept by the reviewer, a person decides whether it is a unit: {r.get('reason')} ({W8_TAG})"
+    return None
+
+
+def excluded_by_list(rows: Iterable[dict], university_qid: str, parent_name: str, name: str) -> Optional[str]:
+    """The reason in the reviewed exclusion list (data/exclusions.csv). Only a row whose
+    decision is "approve" counts; blank, "strike", and "flag" rows remove nothing. Pure."""
+    for r in rows:
+        if (r.get("decision") or "").strip().lower() == "approve" and r.get("university_qid") == university_qid \
+                and norm(r.get("parent") or "") == norm(parent_name) and norm(r.get("name") or "") == norm(name):
+            return f"out of scope: exclusion list: {r.get('reason')} ({W8_TAG})"
+    return None
 
 # Words in a name that give the type (rule 9.5: the name and the page decide, not P31).
 NAME_TYPES = [
@@ -113,6 +328,66 @@ def strip_university(name: str, university: str) -> str:
     return n[len(u):].strip() if u and n.startswith(u + " ") else n
 
 
+_DEGREE_ABBR = {"phd", "ma", "ms", "mfa", "ba", "bs", "bfa", "jd", "llm", "mba", "edd", "md", "am", "msc"}
+_GENERIC_CORE = {"", "graduate", "undergraduate", "doctoral", "phd", "masters", "master", "mba", "certificate",
+                 "general", "honors"}
+
+
+def core_name(name: str, unit_type: str, university: str = "") -> Tuple[str, ...]:
+    """The words that tell one unit from another under one parent: without the university's
+    name, small words, and, for a department or program, the words department and program
+    ("Department of Chemistry" and "Chemistry"). A bracketed abbreviation of the name goes too
+    ("... Leadership Development (CELD)"), but never a degree ("Theatre (PhD)"). Pure."""
+    s = name or ""
+    m = re.search(r"\(\s*([A-Za-z&]{2,7})\s*\)", s)
+    if m and m.group(1).lower() not in _DEGREE_ABBR:
+        rest = s[:m.start()] + " " + s[m.end():]
+        initials = "".join(w[0] for w in norm(rest).split())
+        it = iter(initials)
+        if all(c in it for c in m.group(1).lower().replace("&", "a")):
+            s = rest
+    drop = {"of", "the", "in", "for", "and"}
+    if unit_type in ("department", "program", "other"):
+        drop |= {"department", "departments", "dept", "program", "programs", "programme"}
+    return tuple(w for w in strip_university(s, university).split() if w not in drop)
+
+
+def one_unit(a: dict, b: dict, university: str = "") -> Optional[str]:
+    """Why two units under the same parent are one unit listed twice, else None. a and b:
+    name, unit_type, website, source_url, qid, origin. Pure.
+
+    - Same type and the same name words in the same order: one unit, whatever the pages say.
+      A name with nothing of its own ("Graduate Program") also needs a shared page.
+    - Same words in another order ("Social Sciences Division", "Division of the Social
+      Sciences"): also needs a shared page, one QID, or at least 5 words.
+    - Different types: only with the same website, or with the exact same name when one is
+      only a Wikidata item, one has the type "other", or both have the same page. A department and the degree program of the same field stay two units."""
+    ca, cb = (core_name(x["name"], x["unit_type"], university) for x in (a, b))
+    same_qid = bool(a.get("qid")) and a.get("qid") == b.get("qid")
+    page = evidence_agrees(a, b)
+    if sorted(ca) != sorted(cb):
+        return None
+    if a["unit_type"] != b["unit_type"]:
+        if same_qid or (page or "").startswith("same website"):
+            return page or "same QID"
+        if norm(strip_university(a["name"], university)) == norm(strip_university(b["name"], university)) \
+                and "snapshot" in (a.get("origin"), b.get("origin")):
+            return "same name, one only on Wikidata"
+        # "other" means the type is not known, so it does not make two units; nor do two
+        # types given to one exact name on one page.
+        exact = norm(strip_university(a["name"], university)) == norm(strip_university(b["name"], university))
+        if exact and " ".join(ca) not in _GENERIC_CORE and (page or "other" in (a["unit_type"], b["unit_type"])):
+            return page or "same name, one of unknown type"
+        return None
+    if " ".join(ca) in _GENERIC_CORE:
+        return page
+    if ca == cb:
+        return page or "same name and type"
+    if page or same_qid or len(ca) >= 5:
+        return page or "same name words"
+    return None
+
+
 # Rule 1, 6, 7 and 9.2: scope.
 def scope(name: str, p31: Iterable[str] = (), university_name: str = "",
           unit_qid: Optional[str] = None, university_qid: Optional[str] = None) -> Tuple[str, str]:
@@ -130,6 +405,8 @@ def scope(name: str, p31: Iterable[str] = (), university_name: str = "",
             return "no", f"out of scope: {kind} (rule {rule})"
     if _CENTER_RE.search(n):
         return "no", f"out of scope: center, institute, lab, or minor (rule 1, Q6; {DECIDED_Q6})"
+    if _FACILITY_RE.search(n):
+        return "no", FACILITY_REASON
     return "yes", "school, campus, department, or program (rule 1)"
 
 
@@ -400,3 +677,135 @@ def attached_to_university(unit_parent_qids: Iterable[str], university_qid: str,
                 f"{school}, so no P749 to the school is proposed (rule 10.6, Q4)")
     return ("check: Wikidata attaches this department to the university and no school is known; "
             "nothing is proposed (rule 10.6, Q4)")
+
+
+# ── discover --apply-rules: the rules on a tree from hierarchy_file.build_tree ──
+
+PROTECTED_TYPES = ("school", "campus", "department", "program")
+KEEP_DESPITE_CENTER_NAME = ("school", "department")
+
+
+def _held_qid(n: dict) -> Optional[str]:
+    for f in n.get("flags") or []:
+        m = re.match(r"same QID (Q\d+) as another unit", f)
+        if m:
+            return m.group(1)
+    return n.get("qid")
+
+
+def apply_to_tree(tree: dict, root_qid: str,
+                  school_evidence_fn: Optional[Callable[[dict, dict], Optional[str]]] = None) -> Dict[str, int]:
+    """Apply the decided and proposed rules to the nodes of a tree (before ids are assigned).
+    Changes tree in place; returns counts. The tree comes from hierarchy_file.build_tree,
+    after the Q1 merge (hierarchy_file.merge_same_qid with by_evidence).
+
+    - scope (rules 1, 6, 7, 9.2): an office, museum, library, chair, or the university itself
+      is moved to left_out with its descendants. A name word alone never removes a unit typed
+      school, campus, department, or program whose name also says so ("School of Library
+      Science"): it is flagged instead.
+    - centers, institutes, labs, minors, observatories, lab facilities, shops (Q6, Decided
+      with Panos, 2026-12-08): out, by name or by type "center"; a unit typed "other"
+      also by a service-center or facilities page (facility_by_page). A unit typed school or department stays, with a flag
+      ("Institute of Fine Arts"), and so does a center that has departments or programs
+      under it in the tree (it is acting as a school).
+    - wrong P31 (9.5): a flag; the type stays the one from the name and the page.
+    - one QID under several parents (Q1): merged or flagged by merge_same_qid; counted here.
+    - a department attached to the university on Wikidata (Q4): school_evidence_fn(node,
+      school) says whether a saved page ties it to its school in the tree. With a reason, the
+      link to that school carries it and a P749 is proposed; without one, a person checks.
+    Parent link rank and qualifiers come from PARENT_LINK_RULES (hierarchy_file.parent_links)."""
+    nodes, snap = tree["nodes"], tree.get("snapshot") or {"units": {}}
+    root = next(n for n in nodes if n.get("is_root"))
+    by_key = {n["key"]: n for n in nodes}
+    counts = {"left_out": 0, "left_out_center": 0, "left_out_facility": 0, "center_kept_checked": 0, "p31_reported": 0,
+              "q1_merged": sum(1 for m in tree.get("merged") or [] if "(Q1)" in (m.get("merge_reason") or "")),
+              "q1_kept_apart": 0, "q4_proposed": 0, "q4_checked": 0, "name_word_checked": 0,
+              # Q6 extended (sports, places, courses, boards): left out in the build, before level 2
+              "left_out_q6_more": sum(1 for l in tree.get("left_out") or [] if Q6_MORE_TAG in (l.get("reason") or "") or Q6_MORE_OLD in (l.get("reason") or ""))}
+    children: Dict[str, List[dict]] = {}
+    for n in nodes:
+        for k in n.get("parent_keys") or []:
+            children.setdefault(k, []).append(n)
+    remove = set()
+    for n in nodes:
+        if n.get("is_root"):
+            continue
+        su = snap["units"].get(n.get("qid") or "") or {}
+        p31 = [p.get("qid") for p in su.get("P31") or []]
+        out, why = scope(n["name"], p31, root["name"], n.get("qid"), root_qid)
+        is_center = out == "no" and "Q6" in why
+        if out == "yes" and n["unit_type"] == "center":
+            out, why, is_center = "no", (f"out of scope: typed center (rule 1, Q6; {DECIDED_Q6})"), True
+        if out == "yes" and facility_by_page(n["unit_type"], (n.get("source_url"), n.get("website"))):
+            out, why, is_center = "no", FACILITY_REASON + " (by its page)", True
+        if is_center:
+            acting_school = any(c["unit_type"] in ("department", "program") for c in children.get(n["key"], []))
+            if n["unit_type"] in KEEP_DESPITE_CENTER_NAME or acting_school:
+                kept = n["unit_type"] if not acting_school else "a center with departments or programs under it"
+                n["flags"].append(f"check: {why}, but kept: {kept} (modeling rules)")
+                counts["center_kept_checked"] += 1
+            else:
+                remove.add(n["key"])
+                n["_why"] = f"modeling rules: {why}"
+                counts["left_out_facility" if why.startswith(FACILITY_REASON) else "left_out_center"] += 1
+            continue
+        if out == "no":
+            if n["unit_type"] in PROTECTED_TYPES and type_from_name(n["name"]) in PROTECTED_TYPES \
+                    and "9.2" not in why and "rule 7" not in why:
+                n["flags"].append(f"check: {why}, but the name and type say {n['unit_type']} (modeling rules)")
+                counts["name_word_checked"] += 1
+            else:
+                remove.add(n["key"])
+                n["_why"] = f"modeling rules: {why}"
+            continue
+        why31 = p31_conflict(n["name"], [p.get("label") or "" for p in su.get("P31") or []])
+        if why31:
+            n["flags"].append(f"wrong P31 reported: {why31}")
+            counts["p31_reported"] += 1
+    # descendants of a removed unit go with it
+    changed = True
+    while changed:
+        changed = False
+        for n in nodes:
+            if n["key"] not in remove and n.get("parent_keys") and all(k in remove for k in n["parent_keys"]
+                                                                        if k in by_key):
+                if any(k in remove for k in n["parent_keys"]):
+                    remove.add(n["key"])
+                    n["_why"] = "modeling rules: its parent was left out"
+                    changed = True
+    for n in nodes:
+        if n["key"] in remove:
+            tree["left_out"].append({"name": n["name"], "qid": n.get("qid"), "level": n.get("level"),
+                                     "origin": n.get("origin"), "reason": n.pop("_why")})
+            counts["left_out"] += 1
+    tree["nodes"] = [n for n in nodes if n["key"] not in remove]
+    # A parent that was left out is no longer a parent of a unit that stays (its other parent).
+    for n in tree["nodes"]:
+        n["parent_keys"] = [k for k in n.get("parent_keys") or [] if k not in remove]
+    # Q1: units on one QID that merge_same_qid kept apart.
+    held: Dict[str, int] = {}
+    for n in tree["nodes"]:
+        if not n.get("qid") and _held_qid(n):
+            held[_held_qid(n)] = held.get(_held_qid(n), 0) + 1
+    counts["q1_kept_apart"] = sum(held.values())
+    # Q4: departments that Wikidata attaches to the university.
+    for n in tree["nodes"]:
+        su = snap["units"].get(n.get("qid") or "") or {}
+        wd_parents = [p["parent"] for p in su.get("parents") or []]
+        if n["unit_type"] != "department" or root_qid not in wd_parents:
+            continue
+        schools = [by_key[k] for k in n["parent_keys"] if k in by_key and by_key[k]["unit_type"] == "school"
+                   and not by_key[k].get("is_root")]
+        if not schools:
+            n["flags"].append(attached_to_university(wd_parents, root_qid, "department"))
+            counts["q4_checked"] += 1
+            continue
+        for school in schools:
+            reason = school_evidence_fn(n, school) if school_evidence_fn else None
+            n["flags"].append(attached_to_university(wd_parents, root_qid, "department", school["name"], reason))
+            if reason:
+                n.setdefault("link_evidence", {})[school["key"]] = reason
+                counts["q4_proposed"] += 1
+            else:
+                counts["q4_checked"] += 1
+    return counts

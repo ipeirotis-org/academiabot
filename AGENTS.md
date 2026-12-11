@@ -31,6 +31,8 @@ academiabot/
 │   ├── modeling_rules.py        # Week 7: docs/MODELING_RULES.md as pure functions; open rules give "held: rule open"
 │   ├── structure_check.py       # Extra beyond week 7: read-only flags a to g over NYU, us-tier1 snapshots, A1
 │   ├── duplicate_mapping.py     # Extra beyond week 7: suggested merges and original -> canonical QID -> node_id
+│   ├── extract_setup.py         # Week 8: discover --extract (one provider x samples, merged; or generators + judge)
+│   ├── replay.py                # Week 8: record every input of a depth 2 run; --replay RUN_ID [--strict]
 │   ├── data/                    # study_away_sites.json, extra_intermediates.pem (pinned CA certificate)
 │   ├── cloud/collect_function.py # Cloud Function (gen 2) entry point: one time slice of a run, on a schedule
 │   ├── requirements.txt
@@ -796,8 +798,14 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   OpenAI first (gpt-4o, purpose `match`, cached per prompt). Two AI nodes on one QID lose it
   and are flagged; a Wikidata-only node on the same QID as an AI node is merged into it.
   Known gap: scholarly articles have no label and no P31 in the main query service, so the
-  P31 filter misses them (A1-040, A1-055, A1-045 linked to articles); planned fix: drop
-  candidates with no label and no P31. Known gap: a department listed under several schools
+  P31 filter misses them (A1-040, A1-055, A1-045 linked to articles). Fixed 2026-12-08: each
+  prefix and full-text search asks for 50 results and keeps, in the service's order
+  (`apiOrdinal`), the first 7 with a label or a P31 in the query service, and
+  `candidate_pool` drops any item with neither (Caltech's Electrical Engineering had been
+  linked to the article Q138318146). The search query text changed, so searches saved
+  before this fix are not reused by a replay or `--replay-searches`; they are asked again.
+  A strict replay of a run made before the fix stops at its first search: check out that
+  run's `git_commit` (in its runs row) to replay it strictly. Known gap: a department listed under several schools
   (NYU Mathematics, 5 nodes) is held for a person by the two-nodes-one-QID rule (week 7).
 - Since 2026-11-30 (review of pull request 27): when the details query fails after its
   retries (`Searcher.details_or_error`, error kind `details`), or no provider can make the
@@ -885,6 +893,110 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   University. Run 2026-11-30: 9 suggested merges of 129 duplicate flags. UAMS (Q7863741,
   Q101024194) is not one: same parent only, no shared website, location, or id (open question
   10.13).
+- Week 8 (Anya, branch `anya-week-8` from `anya-week-7`, 2026-11-30; its pull request goes
+  against `anya-week-7` until #31 is merged). `discover --depth 2` takes `--extract one|judge`.
+  Default (no `--extract`): Shuo's week 6 choice, Anthropic alone with web search, 3 samples
+  (`--samples`), merged by `--merge union` (or `2of3`). Union is the rule (Anya,
+  2026-12-08): a unit counts if any of the 3 samples names it. `--merge 2of3` stays as a
+  switch for now. Each sample is its own call and cache file (`SUBUNIT_SAMPLE` in the key), so
+  sample 1 does not reuse a cache file made without a sample. A merged unit records
+  `named_by_samples`. `--extract judge --generators A B --judge C` unions two generators and
+  keeps what the judge (`judge_sampled`, sample 1) keeps.
+- Every depth 2 run now records its network inputs under `runs/<run_id>/replay/<kind>/`
+  (snapshot, subtree, unit, countries, is_university, page with base64 bytes) and its
+  settings (`replay/setup/run.json`), and uploads the LLM cache files it used under
+  `runs/<run_id>/cache/`. `--replay RUN_ID` reads them back, with the old run's settings;
+  the cache files go to `results/runs/<new run>/replay_cache` (results/cache is never used),
+  the register comes only from the saved `ids.loaded.json` and `cross_register.loaded.json`
+  and is never written, and the file goes only to `results/runs/<new run>/hierarchy/`.
+  `--strict` stops on any missing input: guards in `sparql_helpers._get`, `fetcher.fetch`,
+  `wikidata_api`, and the three LLM clients raise `config.ReplayMiss`, a BaseException so
+  that no "failed lookup" handler can swallow it. Runs before week 8 have no `replay/`
+  folder: only their snapshot (`hierarchy/<QID>/snapshot.json`), searches, and register
+  copies replay; a strict replay of them stops at the first page or unit.
+- `--apply-rules` runs `modeling_rules.apply_to_tree` after the tree is built and before ids
+  are assigned (offices, museums, libraries, chairs, and the university itself go to
+  `left_out` with their descendants), and parent links take rank, qualifiers, and `kind` from
+  `PARENT_LINK_RULES`. Counts are in the summary under `modeling_rules`. Off by default.
+  Since 2026-12-08 it follows Panos's decisions Q1 to Q6 (`docs/MODELING_RULES.md` section 11):
+  `merge_same_qid(by_evidence=True)` joins LLM nodes on one QID whose website or source page
+  agrees into one node with every parent (each parent keeps its own source page as a
+  "parent link" evidence entry); the survivor is a node typed school, department, program,
+  or campus first. Disagreeing nodes lose the QID and are flagged "(Q1)". Centers,
+  institutes, labs, and minors are left out (Q6, Decided with Panos, 2026-12-08), except a unit typed school or
+  department, or a center with departments under it (kept, flagged "check:"). "Museum
+  Studies" and "Library Science" are fields, not museums or libraries. Q4: for a department
+  that Wikidata attaches to the university, `school_link_evidence` reads the saved pages and
+  fetches the department's website once; with a reason the link to the school carries
+  `evidence` and the flag starts "propose P749 to"; without one it starts "check:". Q3: the
+  name check also reads the title, meta description, and og tags (`fetcher.page_meta`,
+  `CitedPages` key `meta`); the text and `text_hash` are unchanged. Campus links get
+  `optional`. All links are normal rank, no qualifiers.
+- `python -m wikidata_discover.scripts.week8_rules_check` reapplies the new rules to the
+  saved week 6 NYU file (week 6 runs cannot be strictly replayed; no AI call, no Wikidata
+  request) and writes `results/week8/rules_check_97.csv`. 2026-12-08: of the 97 uncertain
+  nodes, 64 resolved (all orphan), 7 left out (centers, Q6), 26 still flagged (no shared
+  website or source page: Courant vs. CAS Computer Science and Mathematics, Tandon
+  Mathematics, Grossman vs. Long Island departments, Tisch vs. CAS Cinema Studies,
+  Steinhardt vs. FAS Music, Museum Studies, ISAW).
+- Caltech pilot (week 8, 2026-12-08): `discover Q161562 --depth 2 --apply-rules` (Anthropic,
+  search on, 3 samples, union) is run `discover-20261208T064358Z-9fd4e1`: 56 nodes, 70 min,
+  about $8 (Opus extraction $6.85, about $0.97 web search, gpt-4o decisions $0.20). Anya
+  recounted its summary row by hand: every field matches (week 8 check 1). Strict replay
+  `discover-20261208T115249Z-e61309` (4 min): every node and node_version identical. The six
+  divisions are not on Wikidata (checked by hand), so "new" is right. After the article
+  filter and the extended Q6: non-strict replay `discover-20261208T120653Z-e39249` (95 min,
+  most of it 429 waits; $0.14, gpt-4o only): 43 nodes, 13 observatories, facilities, and
+  shops left out, Electrical Engineering new instead of the article Q138318146. 10 of the
+  pilot's 56 nodes cite a saved page that does not name them (name_on_page "no"): the six
+  divisions cite caltech.edu/about/at-a-glance.
+- Q6 extended again (2026-12-08, after the MIT job run): with `--apply-rules`,
+  `modeling_rules.more_out_of_scope` leaves out athletics programs and sports teams, places,
+  courses that are not degree programs, and governing boards ("Decided with Panos,
+  2026-12-08"; `docs/MODELING_RULES.md` section 11, Q6). Files written before that day,
+  including every file of the week 8 job, say "interpreted from Panos's answer (Q6), to
+  confirm" in their reasons: the rule is the same, only the wording changed. The summary
+  count `left_out_q6_more` counts both wordings (`Q6_MORE_TAG`, `Q6_MORE_OLD`). `hierarchy_file.leave_out_more`
+  applies it to each level before alignment and before level 2, so a unit left out is never
+  looked up. A campus (typed, named, P31 campus, or a study-away site) is never a place.
+  `classify_snapshot_unit` types a doctoral or graduate program P31 as program (MIT-WHOI),
+  only with `--apply-rules`. The summary's `modeling_rules.left_out_q6_more` counts them.
+  Without `--apply-rules` nothing changes, so earlier runs replay the same. The MIT run before
+  the fix (`discover-20261208T141835Z-7df5db`, $10.86) looked up MIT Engineers (P31
+  "university and college sports club": the word "college" made it a school) and got 31 teams.
+  Tests: `tests/test_q6_more_out.py`.
+- Cloud Run job `academiabot-discover` (job name `week8-12`, `cloud/discover_job.py`): `RERUN_QIDS`
+  runs a done QID again, once per code version (`git_commit` is now in every progress line),
+  with the cache and searches of all its earlier runs. Set it for one execution only:
+  `gcloud run jobs execute academiabot-discover --region=us-east1 --tasks=1 --update-env-vars=RERUN_QIDS=Q49108`.
+  A replay (`--replay`) cannot replace a final file: it writes only to `results/runs/<run>/`.
+  The cost cap is $400 since 2026-12-08 (`DEFAULT_CAP_USD`, and `CAP_USD` in the deploy script;
+  Anya raised it from $250). It is a safety limit against runaway cost only, not a budget. Every
+  progress line still logs the running total (`total_usd`; "cost so far" in `why`).
+- Week 8 additions (2026-12-11, branch `anya-week-8`; `docs/MODELING_RULES.md` section 12): with
+  `--apply-rules`, `modeling_rules.week8_out` and the reviewed `data/exclusions.csv` (only rows
+  with decision "approve") leave out more units, inside `hierarchy_file.leave_out_more`, so before
+  level 2. `merge_same_name` joins copies of one unit (a school listed under two names was looked
+  up twice, and only the schools were merged: 324 extra nodes in 6 of the 12 files). The register
+  records each copy's id as merged into the oldest id ("absorbed_names"). A plain `--replay` numbers
+  node ids from the old run's register copy, so its ids do not match the bucket register (35 of
+  42 units in Caltech's `discover-20261208T120653Z-e39249`). Use `--replay RUN_ID --live-register`
+  for a final file: it reads and writes today's register and `results/hierarchy`. Strict mode can
+  stop on `countries`, whose key is the whole list of QIDs. Preview before a replay:
+  `python -m wikidata_discover.scripts.week8_removal_preview FILES SNAPSHOTS`.
+- Known limitation: umich.edu (and, in part, other sites) answers 403 to our fetcher. In Michigan's week 8
+  run all 191 failed pages were 403, so 289 of 346 nodes have no saved page. Shuo saw the same
+  on 2026-11-24. The fetcher does not pose as a browser.
+- K-12 schools, continuing education without a degree, and clinics are out of scope: "Decided, 2026-12-11"
+  (`docs/MODELING_RULES.md` section 12). The 12 final files still say "to confirm with Panos" in
+  their reasons: same rule, older wording.
+- Week 8 final files (2026-12-11): the 12 run ids and bucket paths are in
+  `results/week8/summary.csv`. They are replays with `--live-register` ($0.01 in all). A unit that
+  absorbed copies retires their register entries BEFORE its children are matched
+  (`node_register.retire_copies`); before that fix, 43 Chicago units got new ids. The
+  Codespace's idle timeout stopped the replay twice: for a long run, stay active in the session and keep
+  the log under `results/runs/` (the scratchpad is wiped).
+- `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
   is not yet read by alignment or the id register.

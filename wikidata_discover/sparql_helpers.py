@@ -82,6 +82,7 @@ def check_deadline(what: str) -> None:
 
 def _get(query: str) -> requests.Response:
     global _last_call
+    config.check_replay(f"a SPARQL request ({query[:80]!r})")
     check_deadline("a SPARQL request")
     gap = time.time() - _last_call
     if gap < _SPARQL_DELAY:
