@@ -237,7 +237,7 @@ def test_the_definition_is_recorded_in_pilot_meta(tmp_path):
                     pages_fn=lambda ids: {}, labels_fn=lambda q, f: {})
     saved = json.loads((tmp_path / "v3" / "pilot_meta.json").read_text())
     assert saved["definitions"] == ap.DEFINITIONS and "new" in saved["definitions"]["confident"]
-    assert len(saved["definitions"]["ignored_flags"]) == 2 and meta["problems"] == []
+    assert len(saved["definitions"]["ignored_flags"]) == 3 and meta["problems"] == []
 
 
 def test_many_new_confident_units_still_give_60_rows_with_an_item():
@@ -253,3 +253,17 @@ def test_many_new_confident_units_still_give_60_rows_with_an_item():
     assert any(r["confident_draw"] == "with item (minimum)" for r in conf)
     assert all(r["pipeline_qid"] for r in conf if r["confident_draw"] == "with item (minimum)")
     assert all(r["confident_draw"] == "" for r in sample if r["stratum"] == "uncertain")
+
+
+def test_a_register_merge_note_is_ignored_but_other_register_flags_count(tmp_path):
+    d = university(1, 0, 0, 0)
+    d["nodes"] += [
+        node("a", "Copies", flags=["register: n00311 merged into n00125 (copies of one unit)"]),
+        node("b", "Same unit", flags=["register: n00003 merged into n00023 (same unit)"]),
+        node("c", "New id", flags=["register: the name fits several entries under this parent and the URL does "
+                                   "not decide: n00127, n00305; new id given"]),
+        node("e", "Both", flags=["register: n00003 merged into n00023 (same unit)", "no country"]),
+        node("f", "Page no", flags=["register: n00003 merged into n00023 (same unit)"], on_page="no")]
+    got = {r["node_id"]: r["stratum"] for r in rows_of([d])}
+    assert got == {"a": "confident", "b": "confident", "c": "uncertain", "e": "uncertain", "f": "uncertain"}
+    assert any("after the first draw (seed 20261211)" in c for c in ap.CHANGES)

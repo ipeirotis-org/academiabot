@@ -7,7 +7,8 @@ only after all 12 final files exist.
 
 Strata (50 and 50; Anya's decision of 2026-12-08, also in pilot_meta.json as `definitions`):
 - confident: alignment linked, orphan, or new; the saved page names the unit; and no flags
-  other than the two that do not count (IGNORED_FLAGS): "wrong P31 ... faculty" on a school or
+  other than the three that do not count: "register: ... merged into ..." (bookkeeping about node
+  ids; added 2026-12-11, after the first draw and before the upload); "wrong P31 ... faculty" on a school or
   college (the week 7 spot check showed that it fits), and a Q4 "propose P749" flag that has a
   saved page as evidence. A Q4 "check" flag still counts.
 - uncertain: any other flag, or the saved page does not name the unit (or there is none),
@@ -161,27 +162,33 @@ def plant_options(n: dict, dup_partners: Dict[str, List[str]]) -> Dict[str, str]
 
 # Flags that do not make a unit uncertain (Anya, 2026-12-08).
 _FACULTY_FIT = re.compile(r"^wrong P31 reported: the name says school, P31 says faculty \(")
+_REGISTER_MERGE = re.compile(r"^register: n\d+ merged into n\d+ \(")
 _Q4_PROPOSE = re.compile(r"^propose P749 to .*\(the school's saved page https?://\S+ lists ")
 DEFINITIONS = {
     "confident": "alignment linked, orphan, or new; the saved page names the unit; no flags other than "
                  "the ignored ones",
     "ignored_flags": ["wrong P31 ... faculty on a school or college (the week 7 spot check showed it fits)",
-                      "Q4 'propose P749' with a saved page as evidence"],
+                      "Q4 'propose P749' with a saved page as evidence",
+                      "register: ... merged into ... (bookkeeping about node ids, not about the unit)"],
     "uncertain": "any other flag (a Q4 'check' counts), or the saved page does not name the unit or there is "
                  "none, or alignment pending or uncertain, or a duplicate or wrong-type proposal",
     "min_rows_with_item": "at least 60 rows show a Wikidata item; confident rows with a QID are drawn "
                           "first, just enough to reach it (confident_draw 'with item (minimum)')",
-    "decided": "Anya, 2026-12-08",
+    "decided": "Anya, 2026-12-08; the register note on 2026-12-11",
 }
+CHANGES = ["2026-12-11, after the first draw (seed 20261211) and before any upload: the 'register: ... merged "
+           "into ...' note no longer makes a unit uncertain. The same seed drew the sample again.",
+           "2026-12-11, at the same time: in review_proposals, a shared location alone is 'weak', not 'strong'. "
+           "The strata do not use the strength, so this does not change the draw."]
 
 
 def counted_flags(n: dict) -> List[str]:
-    """The flags that make a unit uncertain: all but the two ignored kinds. Pure."""
+    """The flags that make a unit uncertain: all but the three ignored kinds. Pure."""
     out = []
     for f in n.get("flags") or []:
         if _FACULTY_FIT.match(f) and n.get("unit_type") in ("school", "college"):
             continue
-        if _Q4_PROPOSE.match(f):
+        if _Q4_PROPOSE.match(f) or _REGISTER_MERGE.match(f):
             continue
         out.append(f)
     return out
@@ -453,7 +460,7 @@ def build(files: List[str], seed: int, out: Path, proposals_csv: Path, test: boo
         shutil.copyfile(out / "annotation_sheet.csv", out / f"annotation_sheet_{who}.csv")
     write_csv(out / "internal" / "answers_internal.csv", internal, INTERNAL_COLUMNS)
     (out / "INSTRUCTIONS.md").write_text(instructions(TEMPLATE.read_text(encoding="utf-8")), encoding="utf-8")
-    meta = {"seed": seed, "test": test, "definitions": DEFINITIONS, "files": files, "proposals": str(proposals_csv),
+    meta = {"seed": seed, "test": test, "definitions": DEFINITIONS, "changes": CHANGES, "files": files, "proposals": str(proposals_csv),
             "sizes": {"confident": sum(1 for r in sample if r["stratum"] == "confident"),
                       "uncertain": sum(1 for r in sample if r["stratum"] == "uncertain")},
             "cap_per_university": None if test else CAP, "confident_cap_per_university": None if test else CONF_CAP,

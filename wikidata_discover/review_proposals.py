@@ -11,8 +11,9 @@ Two kinds of proposal:
 - duplicate (rule 9.4): two Wikidata items that may be one unit. Pairs come from the snapshot
   (the same name under the same parent, a shared website, ROR, ISNI, or Ringgold id), from a
   node's `wikidata_duplicates`, and from similar names under one parent. Strength is `strong`
-  with a shared website, location, ISNI, Ringgold, or ROR id, else `weak` (a shared parent and a
-  similar name only, like UAMS Q7863741 and Q101024194). The suggested canonical item is the one
+  only with a shared website, ISNI, Ringgold, or ROR id, else `weak`: a shared parent and a similar
+  name (UAMS Q7863741 and Q101024194), or a shared location or street address, because one
+  building holds many units (Teachers College; Anya, 2026-12-11). The suggested canonical item is the one
   with a Wikipedia sitelink, then more statements, then the lower Q-number
   (modeling_rules.canonical_qid). The action is always "suggest merge for a person; we never merge".
   Only units are paired: nodes of the tree, and snapshot items that the snapshot rules type as a
@@ -60,7 +61,7 @@ COLUMNS = ["proposal_id", "kind", "university_qid", "university_label", "qid", "
            "other_name", "node_ids", "strength", "evidence", "suggested_canonical_qid", "canonical_reason",
            "current_p31", "proposed_type", "action", "run_id"] + REVIEW_COLUMNS
 SIMILAR = 85          # rapidfuzz ratio of the core names for a "similar name"
-STRONG_WORDS = ("shared website", "shared location", "shared ISNI", "shared Ringgold", "shared ROR")
+STRONG_WORDS = ("shared website", "shared ISNI", "shared Ringgold", "shared ROR")
 
 
 # ── pure parts ──────────────────────────────────────────────────────────
@@ -120,9 +121,8 @@ def item_facts(q: str, snap: dict, reads: dict, nodes_by_qid: Dict[str, List[dic
 
 
 def pair_evidence(a: dict, b: dict, university: str) -> Tuple[str, List[str]]:
-    """(strength, evidence) for a pair. strong: a shared website, location, ISNI, Ringgold, or ROR
-    id (a location only with a shared parent, rule 9.4). weak: a shared parent and a similar
-    name only, or a similar name only. Pure."""
+    """(strength, evidence) for a pair. strong: a shared website, ISNI, Ringgold, or ROR id.
+    weak: anything else, also a shared location (listed only with a shared parent). Pure."""
     ev = []
     parents = sorted(set(a["parents"]) & set(b["parents"]))
     for key, label in (("sites", "website"), ("location", "location"), ("isni", "ISNI"),

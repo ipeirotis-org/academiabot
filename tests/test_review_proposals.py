@@ -66,7 +66,7 @@ def test_canonical_order_sitelink_then_statements_then_lower_q_number():
         ("Q30", "lower Q-number")
 
 
-def test_shared_isni_ringgold_and_location_are_strong():
+def test_shared_isni_and_ringgold_are_strong_and_a_location_alone_is_weak():
     snap = snapshot(unit("Q40", "School of Nursing", ["nursing school"], ["Q1"]),
                     unit("Q41", "TU Nursing School", ["nursing school"], ["Q1"]))
     for reads, word in (({"Q40": {"isni": ["0001"]}, "Q41": {"isni": ["0001"]}}, "shared ISNI"),
@@ -74,7 +74,21 @@ def test_shared_isni_ringgold_and_location_are_strong():
                         ({"Q40": {"coords": ["Point(-74.0 40.7)"]}, "Q41": {"coords": ["Point(-74.00001 40.70001)"]}},
                          "shared location")):
         rows, _ = rp.duplicate_proposals(doc(), snap, reads)
-        assert rows and rows[0]["strength"] == "strong" and word in rows[0]["evidence"]
+        assert rows and word in rows[0]["evidence"]
+        assert rows[0]["strength"] == ("weak" if word == "shared location" else "strong")
+
+
+def test_teachers_college_programs_at_one_street_address_are_weak():
+    # 2026-12-11: 48 of 57 "strong" pairs were Teachers College programs in one building.
+    address = {"address": ["525 W 120th Street, New York, New York 10027"]}
+    units = [unit("Q50", "Anthropology and Education Program, Teachers College", ["academic department"], ["Q1"]),
+             unit("Q51", "Philosophy and Education Program, Teachers College", ["academic department"], ["Q1"])]
+    d = doc(node("n1", units[0]["label"], "Q50", "program"), node("n2", units[1]["label"], "Q51", "program"))
+    [r] = rp.duplicate_proposals(d, snapshot(*units), {"Q50": address, "Q51": address})[0]
+    assert "shared location address 525 w 120th street" in r["evidence"] and r["strength"] == "weak"
+    # The same address and one ISNI: the ISNI makes it strong.
+    [r] = rp.duplicate_proposals(d, snapshot(*units), {q: {**address, "isni": ["0001"]} for q in ("Q50", "Q51")})[0]
+    assert r["strength"] == "strong"
 
 
 def test_a_node_duplicate_from_alignment_is_proposed_even_outside_the_snapshot():
