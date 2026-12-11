@@ -115,7 +115,7 @@ _OUT_P31 = ("library", "museum", "gallery", "student center", "building", "posit
 _OUT_NAME = r"\b(journal|law review|review|scholarship|prize|award|annual survey)\b"
 
 
-def classify_snapshot_unit(u: dict) -> Tuple[str, str, str]:
+def classify_snapshot_unit(u: dict, parent_names: Tuple[str, ...] = ()) -> Tuple[str, str, str]:
     """(unit_type, in_scope, reason) for a unit only Wikidata has, from its label and P31
     labels. Wikidata types are often wrong ("Department of Accounting" is typed business
     school), so the label is read first. Pure."""
@@ -137,7 +137,13 @@ def classify_snapshot_unit(u: dict) -> Tuple[str, str, str]:
         return "department", "yes", "label or P31 says department"
     if re.search(r"\b(center|centre|laboratory|lab|project)\b", name):
         return "center", "check", "label names a center, laboratory, or project"
-    if re.search(r"\b(school|college|faculty)\b", name) or re.search(r"\b(faculty|school|college)\b", p31):
+    # With --apply-rules (week 8): the "College" of "Brooklyn College Heating Plant" is its parent's.
+    own = name
+    if APPLY_RULES:
+        from wikidata_discover.modeling_rules import strip_parent_name
+        for p in parent_names:
+            own = strip_parent_name(own, p)
+    if re.search(r"\b(school|college|faculty)\b", own) or re.search(r"\b(faculty|school|college)\b", p31):
         return "school", "yes", "label or P31 says school, college, or faculty"
     if "research" in p31 or "institute" in name:
         return "center", "check", "P31 or label says research center or institute"
@@ -349,8 +355,8 @@ def _llm_node(u: dict, key: str, level: int, parent_key: str, provider: str, cal
             "raw_unit": u}
 
 
-def _snap_node(s: dict, key: str, level: int, parent_keys: List[str]) -> dict:
-    t, scope, why = classify_snapshot_unit(s)
+def _snap_node(s: dict, key: str, level: int, parent_keys: List[str], parent_names: Tuple[str, ...] = ()) -> dict:
+    t, scope, why = classify_snapshot_unit(s, parent_names)
     sites = [w for w in s.get("P856_urls") or [] if w]
     return {"key": key, "level": level, "origin": "snapshot", "name": s["label"], "aliases": s.get("aliases_en", []),
             "unit_type": t, "type_source": f"wikidata ({why})", "in_scope": scope,
@@ -390,6 +396,12 @@ def elsewhere_matches(name: str, snap: dict, exclude_parent: Optional[str], pref
     return out
 
 
+def _rule_reason(n: dict) -> bool:
+    """The unit was left out by leave_out_more, so its type_source holds the reason. Pure."""
+    from wikidata_discover.modeling_rules import W8_TAG
+    return "Q6" in (n.get("type_source") or "") or W8_TAG in (n.get("type_source") or "")
+
+
 def build_level(parent: dict, llm_units: List[dict], provider: str, call_ids: List[str], snap: dict,
                 prefixes: List[str], level: int, seen_qids: set) -> List[dict]:
     """The nodes of one level under one parent: LLM units (matched or not) and the
@@ -418,17 +430,34 @@ def build_level(parent: dict, llm_units: List[dict], provider: str, call_ids: Li
     for s in snap_kids:
         if s["qid"] in matched or s["qid"] in seen_qids:
             continue
-        nodes.append(_snap_node(s, f"{parent['key']}/{s['qid']}", level, [parent["key"]]))
+        wd_label = (snap["units"].get(parent.get("qid") or "") or {}).get("label") or ""
+        nodes.append(_snap_node(s, f"{parent['key']}/{s['qid']}", level, [parent["key"]],
+                                (parent.get("name") or "", wd_label)))
     return nodes
 
 
-def leave_out_more(nodes: List[dict], snap: dict, root_qid: str, study_away: Dict[str, dict]) -> int:
+EXCLUSIONS_FILE = Path(__file__).parent / "data" / "exclusions.csv"
+
+
+def load_exclusions(path: Optional[Path] = None) -> List[dict]:
+    """The reviewed exclusion list (week 8); [] when there is none."""
+    import csv
+    p = Path(path or EXCLUSIONS_FILE)
+    if not p.exists():
+        return []
+    with p.open(newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def leave_out_more(nodes: List[dict], snap: dict, root_qid: str, study_away: Dict[str, dict],
+                   parent_name: str = "") -> int:
     """With --apply-rules: mark athletics programs and sports teams, places, courses, and
     governing boards out of scope (modeling_rules.more_out_of_scope, Q6 extended, Decided with Panos, 2026-12-08)
     before alignment and before level 2, so a unit left out is never looked up, whatever its
     Wikidata type says. A campus or study-away site is never a place. Returns the count."""
     from wikidata_discover import modeling_rules
     out = 0
+    exclusions = load_exclusions()
     for n in nodes:
         if n["in_scope"] == "no":
             continue
@@ -437,6 +466,18 @@ def leave_out_more(nodes: List[dict], snap: dict, root_qid: str, study_away: Dic
         campus = is_study_away(root_qid, n["name"], n.get("qid"), study_away) or any(
             is_study_away(root_qid, a, None, study_away) for a in n.get("aliases") or [])
         why = modeling_rules.more_out_of_scope(n["name"], labels, n["unit_type"], campus)
+        # The reviewed list first (its reason is the more exact one), then the week 8 additions.
+        why = why or modeling_rules.excluded_by_list(exclusions, root_qid, parent_name, n["name"])
+        if not why:
+            # Only the continuing education rule reads the children; looking them up is slow.
+            kids = [snap["units"][q] for q in snapshot_children(snap, n["qid"])] \
+                if n.get("qid") and modeling_rules.is_continuing_education(n["name"]) else []
+            academic = any(classify_snapshot_unit(k)[0] in ("school", "department", "program") for k in kids)
+            why = modeling_rules.week8_out(n["name"], labels, n["unit_type"], [t.get("qid") for t in su.get("P31") or []],
+                                           n["origin"] == "snapshot", academic, n.get("website"))
+        check = None if why else modeling_rules.flagged_by_list(exclusions, root_qid, parent_name, n["name"])
+        if check:
+            n["flags"].append(check)
         if why:
             n["in_scope"], n["type_source"] = "no", f"{n.get('type_source')}; {why}"
             out += 1
@@ -478,7 +519,7 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
         root["children_lookup"] = f"lookup failed: {err1}"
     level1 = build_level(root, units1, prov1, ids1, snap, univ_prefixes, 1, set())
     if APPLY_RULES:
-        leave_out_more(level1, snap, root_qid, deps.study_away)
+        leave_out_more(level1, snap, root_qid, deps.study_away, root["name"])
     if deps.aligner is not None:
         deps.aligner(level1, root, snap, univ_prefixes, root)
     nodes = [root]
@@ -488,7 +529,7 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
         if n["in_scope"] == "no":
             left_out.append({"name": n["name"], "qid": n.get("qid"), "level": 1, "origin": n["origin"],
                              "reason": f"out of scope: {n['unit_type']}" + (f" ({n['type_source']})" if n["origin"] == "snapshot"
-                                                                             or "Q6" in (n.get("type_source") or "") else "")})
+                                                                             or _rule_reason(n) else "")})
             continue
         nodes.append(n)
     level1 = [n for n in nodes if n.get("level") == 1]
@@ -518,7 +559,7 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
         prefixes = univ_prefixes + [n["name"]] + n.get("aliases", [])
         level2 = build_level(n, kids, prov, ids, snap, prefixes, 2, seen_qids)
         if APPLY_RULES:
-            leave_out_more(level2, snap, root_qid, deps.study_away)
+            leave_out_more(level2, snap, root_qid, deps.study_away, n["name"])
         if deps.aligner is not None:
             deps.aligner(level2, n, snap, prefixes, root)
         for c in level2:
@@ -527,7 +568,7 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
             if c["in_scope"] == "no":
                 left_out.append({"name": c["name"], "qid": c.get("qid"), "level": 2, "origin": c["origin"],
                                  "parent": n["name"], "reason": f"out of scope: {c['unit_type']}"
-                                 + (f" ({c['type_source']})" if "Q6" in (c.get("type_source") or "") else "")})
+                                 + (f" ({c['type_source']})" if _rule_reason(c) else "")})
                 continue
             c["children_lookup"] = "not looked up (depth 2)"
             nodes.append(c)
@@ -540,7 +581,18 @@ def build_tree(root_qid: str, depth: int, deps: Deps, expand: Optional[List[str]
                              "reason": f"not placed at level 1 or 2 (snapshot depth {u.get('depth')}, "
                                        f"tree parents {', '.join(tree_parents(snap, q)) or 'none'})"})
 
+    # Copies first, so two spellings of one unit on one QID are not taken for a conflict (Q1);
+    # and again after the QID merge, which brings the children of one school's copies together.
+    twins: List[dict] = []
+    if APPLY_RULES:
+        nodes, twins = merge_same_name(nodes, root["name"])
     nodes, merged = merge_same_qid(nodes, by_evidence=APPLY_RULES)
+    merged = twins + merged
+    if APPLY_RULES:
+        nodes, twins = merge_same_name(nodes, root["name"])
+        merged += twins
+        for a, b in same_name_left(nodes, root["name"]):
+            b["flags"].append(f"check: same name as another unit under this parent ({a['name']}, {a['unit_type']})")
     _second_parents(nodes, snap, deps)
     _evidence(nodes, deps, root_qid)
     return {"snapshot": snap, "root": root, "nodes": nodes, "left_out": left_out, "lookups": lookups,
@@ -758,6 +810,97 @@ def merge_same_qid(nodes: List[dict], by_evidence: bool = False) -> Tuple[List[d
     return [n for n in nodes if n["key"] not in gone], list(gone.values())
 
 
+_TYPE_RANK = {"school": 0, "department": 1, "campus": 2, "program": 3}
+
+
+def merge_same_name(nodes: List[dict], university: str = "") -> Tuple[List[dict], List[dict]]:
+    """Week 8: no unit twice under one parent. Units are there twice when one school was
+    listed under two or three names: each was looked up, then only the schools were merged and the
+    children of all copies stayed. Or when two samples wrote one name in two ways ("Chemistry",
+    "Department of Chemistry"). modeling_rules.one_unit decides. An LLM-named unit survives
+    before a Wikidata-only one, then one with a QID, then school, department, campus, program.
+    The survivor takes the QID; a second, different QID becomes a possible Wikidata duplicate.
+    "absorbed_names" tells the id register. Repeats until nothing changes, because two merged
+    schools bring their children together. Returns (nodes, merged). Pure apart from changing
+    the nodes passed in."""
+    from wikidata_discover import modeling_rules as mr
+    all_gone: List[dict] = []
+    while True:
+        gone: Dict[str, dict] = {}
+        groups: Dict[tuple, List[dict]] = {}
+        for n in nodes:
+            if not n.get("is_root"):
+                for k in n["parent_keys"]:
+                    words = tuple(sorted(mr.core_name(n["name"], "program", university)))
+                    groups.setdefault((k, words), []).append(n)
+        for g in groups.values():
+            g = [n for n in g if n["key"] not in gone]
+            while g:
+                comp, rest, grew = [g[0]], g[1:], True
+                while grew:                                   # everything linked to it, by any chain
+                    grew = False
+                    for m in list(rest):
+                        if any(mr.one_unit(c, m, university) for c in comp):
+                            comp.append(m)
+                            rest.remove(m)
+                            grew = True
+                g = rest
+                if len(comp) < 2:
+                    continue
+                surv = min(comp, key=lambda n: ("llm" not in n["origin"], not n.get("qid"),
+                                                _TYPE_RANK.get(n["unit_type"], 4), nodes.index(n)))
+                surv["unit_type"] = min((n["unit_type"] for n in comp), key=lambda x: _TYPE_RANK.get(x, 4))
+                for m in comp:
+                    if m is surv:
+                        continue
+                    why = mr.one_unit(surv, m, university) or "linked through another copy"
+                    if m.get("qid") and not surv.get("qid"):
+                        surv["qid"], surv["search_status"] = m["qid"], m.get("search_status")
+                        surv["match_reason"] = m.get("match_reason")
+                        surv["alignment_candidates"] = m.get("alignment_candidates") or []
+                        if m["origin"] == "snapshot":
+                            surv["origin"] = "llm and snapshot"
+                        surv["flags"] = [f for f in surv.get("flags") or []
+                                         if not f.startswith(f"same QID {m['qid']} as another unit")]
+                    elif m.get("qid") and m["qid"] != surv["qid"]:
+                        surv["wikidata_duplicates"] = list(dict.fromkeys(
+                            (surv.get("wikidata_duplicates") or []) + [m["qid"]]))
+                        surv.setdefault("flags", []).append(f"possible duplicate items on Wikidata: {m['qid']}")
+                    if not surv.get("source_url") and m.get("source_url"):
+                        surv["source_url"], surv["country"] = m["source_url"], m.get("country") or surv.get("country")
+                    _merge_into(surv, m, gone, f"listed twice under one parent: {why}", True)
+                    surv["absorbed_names"] = (surv.get("absorbed_names") or []) + [m["name"]] + (m.get("absorbed_names") or [])
+        if not gone:
+            return nodes, all_gone
+        all_gone += gone.values()
+
+        def final(k):
+            while k in gone:
+                k = gone[k]["merged_into_key"]
+            return k
+        nodes = [n for n in nodes if n["key"] not in gone]
+        for n in nodes:
+            n["parent_keys"] = [k for k in dict.fromkeys(final(k) for k in n["parent_keys"]) if k != n["key"]] \
+                or n["parent_keys"]
+            if n.get("parent_sources"):
+                n["parent_sources"] = {final(k): u for k, u in n["parent_sources"].items()}
+
+
+def same_name_left(nodes: List[dict], university: str = "") -> List[Tuple[dict, dict]]:
+    """Pairs under one parent that still have the same name words after merge_same_name: a
+    department and its degree program, or generic names with different pages. Pure."""
+    from wikidata_discover import modeling_rules as mr
+    seen: Dict[tuple, dict] = {}
+    out = []
+    for n in nodes:
+        for k in [] if n.get("is_root") else n["parent_keys"]:
+            key = (k, tuple(sorted(mr.core_name(n["name"], "program", university))))
+            if key in seen and seen[key] is not n:
+                out.append((seen[key], n))
+            seen.setdefault(key, n)
+    return out
+
+
 def school_link_evidence(node: dict, school: dict, tree: dict, deps: Deps) -> Optional[str]:
     """Q4: does a saved page tie this department to the school? Reads the pages this run
     saved for the department and the school, and fetches (and saves) the department's own
@@ -791,7 +934,7 @@ def mr_school_evidence(node, school, pages, university_website):
 def register_units(nodes: List[dict]) -> List[dict]:
     return [{"key": n["key"], "qid": n.get("qid"), "name": n["name"], "aliases": n.get("aliases") or [],
              "parent_keys": n["parent_keys"], "website": n.get("website"), "source_url": n.get("source_url"),
-             "is_root": bool(n.get("is_root"))} for n in nodes]
+             "is_root": bool(n.get("is_root")), "absorbed_names": n.get("absorbed_names") or []} for n in nodes]
 
 
 def finish_nodes(tree: dict, ids: Dict[str, str], flags: Dict[str, List[str]], run_id: str,

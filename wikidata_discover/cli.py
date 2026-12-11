@@ -78,7 +78,8 @@ def discover_with_run_log(qids, argv) -> None:
 
 def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool = True,
                            decide: str = "choose", replay_searches=None, extract_setup=None,
-                           replay_run=None, strict: bool = False, apply_rules: bool = False) -> None:
+                           replay_run=None, strict: bool = False, apply_rules: bool = False,
+                           live_register: bool = False) -> None:
     """discover --depth 2: one hierarchy file per university (week 5), with the run log.
     Every input from the network is recorded in the run folder (week 8). With replay_run,
     the inputs come from that run's folder (see replay.py); strict stops on any miss."""
@@ -94,7 +95,7 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
     cfg = {**run_config(key_sources, depth), "expand": list(expand or []), "search": search, "decide": decide,
            "replay_searches": list(replay_searches or []),
            "extract": extract_setup.record() if extract_setup else None,
-           "replay": replay_run, "strict": strict, "apply_rules": apply_rules,
+           "replay": replay_run, "strict": strict, "apply_rules": apply_rules, "live_register": live_register,
            "study_away_file": str(hierarchy_file.STUDY_AWAY_FILE.name)}
     log = run_log.start(run_id, command="discover", args={"argv": argv}, qids=qids,
                         who=operator_identity(), git_commit=identity, run_config=cfg)
@@ -115,8 +116,9 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
             config.console.print(f"Replay uses the settings of {replay_run}: {saved}")
         elif strict:
             raise config.ReplayMiss(f"replay {replay_run}: no saved settings (replay/setup/run.json)")
-        store = replayer.register_copy(qids[0] if qids else "")      # read only, never written
-        out_dir = run_dir / "hierarchy"                              # results/hierarchy is not touched
+        if not live_register:
+            store = replayer.register_copy(qids[0] if qids else "")  # read only, never written
+            out_dir = run_dir / "hierarchy"                          # results/hierarchy is not touched
         llm_helpers._CACHE_DIR = run_dir / "replay_cache"            # results/cache is not touched
         n = replayer.restore_cache(llm_helpers._CACHE_DIR)
         replay_searches = list(replay_searches or [])
@@ -150,13 +152,14 @@ def hierarchy_with_run_log(qids, argv, depth: int = 2, expand=None, search: bool
         for qid in qids:
             try:
                 llm_helpers.cache_paths_touched.clear()
-                if replayer is not None:
+                if replayer is not None and not live_register:
                     store = replayer.register_copy(qid)
                 s = hierarchy_file.run_university(qid, depth, log, store, deps, expand=expand, out_dir=out_dir)
                 s["recorded_inputs"], s["cache_files_uploaded"] = recorder.saved, recorder.upload_cache()
                 if replayer is not None:
                     s["replay"] = {"run": replay_run, "hits": replayer.hits, "misses": len(replayer.misses),
-                                   "register_writes_refused": store.writes_refused}
+                                   "misses_list": replayer.misses[:50], "live_register": live_register,
+                                   "register_writes_refused": getattr(store, "writes_refused", 0)}
                 done.append({k: v for k, v in s.items() if k != "lookups"})
                 config.console.print(
                     f"{qid} {s['label']}: {s['nodes']} nodes {s['by_level']}, alignment {s['by_alignment']}, "
@@ -264,6 +267,9 @@ def run_cli():
     d.add_argument("--replay", default=None, metavar="RUN_ID",
                    help="Depth 2: read every input (snapshot, units, pages, searches, LLM answers, the id "
                         "register) from that run's folder; the register is never written")
+    d.add_argument("--live-register", action="store_true",
+                   help="With --replay: use and write today's id register and results/hierarchy, so a rerun "
+                        "with new rules keeps every unit's id and gives the final file")
     d.add_argument("--strict", action="store_true",
                    help="With --replay: stop on any input that is not in the run folder; nothing is sent")
     d.add_argument("--apply-rules", action="store_true",
@@ -315,6 +321,8 @@ def run_cli():
             raise SystemExit("discover: --replay and --strict need --depth 2. Nothing was run.")
         if args.strict and not args.replay:
             raise SystemExit("discover: --strict needs --replay RUN_ID. Nothing was run.")
+        if args.live_register and not args.replay:
+            raise SystemExit("discover: --live-register needs --replay RUN_ID. Nothing was run.")
         if args.replay and args.no_search:
             raise SystemExit("discover: --replay and --no-search do not go together. Nothing was run.")
         if args.apply_rules and args.depth != 2:
@@ -326,7 +334,8 @@ def run_cli():
             hierarchy_with_run_log(args.university_qids, sys.argv[1:], depth=2, expand=args.expand,
                                    search=not args.no_search, decide=args.decide,
                                    replay_searches=args.replay_searches, extract_setup=setup,
-                                   replay_run=args.replay, strict=args.strict, apply_rules=args.apply_rules)
+                                   replay_run=args.replay, strict=args.strict, apply_rules=args.apply_rules,
+                                   live_register=args.live_register)
         else:
             discover_with_run_log(args.university_qids, sys.argv[1:])
 

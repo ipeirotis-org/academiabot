@@ -373,3 +373,44 @@ Science" at NYU Abu Dhabi, and NYU's 13 study-away sites.
 when he confirms.
 
 Decided with Panos, 2026-12-08.
+
+## 12. Week 8 additions (Anya, 2026-12-11)
+
+The CUNY run showed units that no rule left out. These kinds are out with `--apply-rules`.
+The reason of each unit holds the tag "week 8 rules, 2026-12-11".
+
+| Kind | Applies to | Status |
+|---|---|---|
+| Administrative divisions | type "other", and every word of "Division of ..." is administrative | rule 6 |
+| Endowed chairs and positions | any type | rule 7 |
+| Offices named department (Student Affairs; Public Safety) | any type | rule 6 |
+| K-12 schools | any type but department, program, and campus | **Decided, 2026-12-11** |
+| Continuing education divisions | type "other", with no school, department, or program below it on Wikidata | **Decided, 2026-12-11** |
+| Clinics (law clinics, legal services, health clinics), at every university; never a department or a degree program | any type but department and campus | **Decided, 2026-12-11** |
+| Archives and buildings | type "other", or a unit only Wikidata names | Anya |
+| Media and publishing; foundations, unions, associations | type "other" | Anya |
+| Units in `wikidata_discover/data/exclusions.csv` | only rows with the decision "approve" | Anya, one by one |
+
+**Decided, 2026-12-11.** These three kinds are out of scope:
+
+- **K-12 schools.** Reason: they teach children. They are not part of the university's degree programs.
+- **Continuing education without a degree.** Reason: it offers courses but grants no degrees. A
+  unit that grants degrees stays.
+- **Clinics.** Reason: they give a service or practical training (law students may take them for course credit), but
+  they aren't departments or degree programs.
+
+The rules did not change on that date, only their status. The 12 final files of week 8 were
+written before. Their reasons still say "to confirm with Panos", which means the same rule.
+
+- An academic division always stays: Caltech's six divisions, Chicago's divisions. A school of
+  professional studies or an extension school that grants degrees stays.
+- Rule 7 now also reads the Wikidata types chair (Q15026), lecturer, adjunct professor, dean,
+  and head of department. Q15026 is the piece of furniture. Editors used it by mistake for 109
+  units below Stanford.
+- The parent's name does not give a unit its type. "Brooklyn College Heating Plant" is not a college.
+- No unit is listed twice under one parent (`modeling_rules.one_unit`). Copies came from two
+  places. One school had two or three names, each was looked up, and the children of every copy
+  stayed. Or two samples wrote one name in two ways ("Chemistry", "Department of Chemistry").
+  A department and the degree program of the same field stay two units, with a flag, unless they
+  have the same website. Two Wikidata items for one unit: one node keeps the first QID, and the
+  second goes to `wikidata_duplicates`.

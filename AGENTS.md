@@ -1005,6 +1005,29 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   Test 2026-12-08 on Caltech and MIT (seed 20261208): pools Caltech 33 confident, 9 uncertain;
   MIT 65 confident, 37 uncertain; 56 rows with an item (two universities cannot reach 60).
   Caltech's final file is to be rerun with the Q6 extension after the job (Anya, 2026-12-08).
+- Week 8 additions (2026-12-11, branch `anya-week-8`; `docs/MODELING_RULES.md` section 12): with
+  `--apply-rules`, `modeling_rules.week8_out` and the reviewed `data/exclusions.csv` (only rows
+  with decision "approve") leave out more units, inside `hierarchy_file.leave_out_more`, so before
+  level 2. `merge_same_name` joins copies of one unit (a school listed under two names was looked
+  up twice, and only the schools were merged: 324 extra nodes in 6 of the 12 files). The register
+  records each copy's id as merged into the oldest id ("absorbed_names"). A plain `--replay` numbers
+  node ids from the old run's register copy, so its ids do not match the bucket register (35 of
+  42 units in Caltech's `discover-20261208T120653Z-e39249`). Use `--replay RUN_ID --live-register`
+  for a final file: it reads and writes today's register and `results/hierarchy`. Strict mode can
+  stop on `countries`, whose key is the whole list of QIDs. Preview before a replay:
+  `python -m wikidata_discover.scripts.week8_removal_preview FILES SNAPSHOTS`.
+- Known limitation: umich.edu (and, in part, other sites) answers 403 to our fetcher. In Michigan's week 8
+  run all 191 failed pages were 403, so 289 of 346 nodes have no saved page. Shuo saw the same
+  on 2026-11-24. The fetcher does not pose as a browser.
+- K-12 schools, continuing education without a degree, and clinics are out of scope: "Decided, 2026-12-11"
+  (`docs/MODELING_RULES.md` section 12). The 12 final files still say "to confirm with Panos" in
+  their reasons: same rule, older wording.
+- Week 8 final files (2026-12-11): the 12 run ids and bucket paths are in
+  `results/week8/summary.csv`. They are replays with `--live-register` ($0.01 in all). A unit that
+  absorbed copies retires their register entries BEFORE its children are matched
+  (`node_register.retire_copies`); before that fix, 43 Chicago units got new ids. The
+  Codespace's idle timeout stopped the replay twice: for a long run, stay active in the session and keep
+  the log under `results/runs/` (the scratchpad is wiped).
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
