@@ -472,8 +472,11 @@ def leave_out_more(nodes: List[dict], snap: dict, root_qid: str, study_away: Dic
                 if n.get("qid") and modeling_rules.is_continuing_education(n["name"]) else []
             academic = any(classify_snapshot_unit(k)[0] in ("school", "department", "program") for k in kids)
             why = modeling_rules.week8_out(n["name"], labels, n["unit_type"], [t.get("qid") for t in su.get("P31") or []],
-                                           n["origin"] == "snapshot", academic)
+                                           n["origin"] == "snapshot", academic, n.get("website"))
         why = why or modeling_rules.excluded_by_list(exclusions, root_qid, parent_name, n["name"])
+        check = None if why else modeling_rules.flagged_by_list(exclusions, root_qid, parent_name, n["name"])
+        if check:
+            n["flags"].append(check)
         if why:
             n["in_scope"], n["type_source"] = "no", f"{n.get('type_source')}; {why}"
             out += 1

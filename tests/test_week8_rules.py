@@ -74,7 +74,7 @@ def test_academic_divisions_always_stay(name, unit_type):
     ("School of Continuing Education", [], "school"),
     ("Graham School of Continuing Liberal and Professional Studies", [], "school"),
     ("Committee on Immunology", [], "program"), ("Committee on Education", [], "other"),
-    ("Employment Law Clinic", [], "program"), ("Main Street Legal Services", [], "program"),
+    ("Committee on Clinical Pharmacology and Pharmacogenomics", [], "program"),
     ("The Fu Foundation School of Engineering and Applied Science", [], "school"),
     ("Cathy Hughes School of Communications", [], "school"),
     ("Department of Radio-Television-Film", ["academic department"], "department"),
@@ -92,6 +92,53 @@ def test_real_units_stay(name, p31, unit_type):
 
 def test_a_continuing_education_unit_with_departments_or_programs_stays():
     assert out("Division of Continuing Education", [], "other", has_academic_children=True) is None
+
+
+# ── clinics, at every university ────────────────────────────────────────
+
+@pytest.mark.parametrize("name,p31,unit_type,website", [
+    ("Employment Law Clinic", [], "program", None),
+    ("Death Penalty Clinic", ["legal clinic"], "program", None),
+    ("Jenner & Block Supreme Court and Appellate Clinic", [], "program", None),
+    ("Transactional Law Clinics Program", [], "program", None),
+    ("Main Street Legal Services", [], "program", None),
+    ("EXerT Clinic", ["clinic"], "other", None),
+    ("Brooklyn College Health Clinic", ["free clinic"], "other", None),
+    ("Brooklyn College Health Clinic", ["free clinic"], "school", None),
+    ("Student Health Clinic", [], "other", None), ("Speech and Hearing Clinic", [], "other", None),
+    ("University of Chicago Hospitals and Clinics", ["division"], "other", None),
+    ("Clinical Programs", [], "program", "https://www.law.nyu.edu/academics/clinics"),
+])
+def test_clinics_are_out(name, p31, unit_type, website):
+    why = out(name, p31, unit_type, website=website)
+    assert why and "clinic" in why and "to confirm with Panos" in why
+
+
+@pytest.mark.parametrize("name,unit_type", [
+    ("Clinical Psychology", "program"), ("Clinical Psychology (Ph.D.)", "program"), ("Clinical Nursing", "program"),
+    ("Clinical Nursing", "department"), ("Clinical Laboratory Science", "program"),
+    ("Department of Clinical Laboratory Sciences", "department"), ("Department of Clinical Pharmacy", "department"),
+    ("Doctorate in Clinical Social Work (DSW) Program", "program"), ("PhD in Clinical Pharmacy Translational Science", "program"),
+    ("Committee on Clinical and Translational Science", "program"), ("Clinical Pastoral Education (CPE)", "program"),
+    ("Health and Clinical Sciences", "department"), ("Section of Hospital Dentistry", "department"),
+    ("Cleveland Clinic Lerner College of Medicine", "school"), ("Department of Clinics and Surgery", "department"),
+    ("Master of Science in Clinic Management", "program"), ("Clinic Management", "program"),
+    ("Department of Health Policy and Health Services Administration", "department"),
+])
+def test_a_program_or_department_with_clinical_in_its_name_stays(name, unit_type):
+    assert out(name, [], unit_type) is None
+
+
+def test_a_degree_program_on_a_clinics_page_stays():
+    assert out("Master of Clinical Law", [], "program", website="https://x.edu/clinics/mcl") is None
+    assert out("Clinical Nursing", ["degree program"], "program", website="https://x.edu/clinics/") is None
+
+
+def test_a_kept_unit_the_reviewer_is_unsure_of_is_flagged():
+    row = {"university_qid": "Q1", "parent": "Honors", "name": "Science Forward", "reason": "unclear"}
+    flag = lambda d, rec: mr.flagged_by_list([{**row, "decision": d, "recommendation": rec}], "Q1", "Honors", "Science Forward")
+    assert "a person decides" in flag("strike", "unsure") and flag("flag", "")
+    assert flag("strike", "exclude") is None and flag("approve", "unsure") is None and flag("", "unsure") is None
 
 
 # ── endowed positions (Stanford) ─────────────────────────────────────────
@@ -143,7 +190,7 @@ def test_every_row_of_the_committed_list_has_a_reason():
     assert rows
     for r in rows:
         assert r["reason"] and r["name"] and r["parent"] and r["university_qid"]
-        assert r["decision"].strip().lower() in ("", "approve", "strike")
+        assert r["decision"].strip().lower() in ("", "approve", "strike", "flag")
 
 
 # ── the build ────────────────────────────────────────────────────────────

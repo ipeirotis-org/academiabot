@@ -386,6 +386,7 @@ The reason of each unit holds the tag "week 8 rules, 2026-12-11".
 | Offices named department (Student Affairs; Public Safety) | any type | rule 6 |
 | K-12 schools | any type but department, program, and campus | **to confirm with Panos** |
 | Continuing education divisions | type "other", with no school, department, or program below it on Wikidata | **to confirm with Panos** |
+| Clinics (law clinics, legal services, health clinics), at every university; never a department or a degree program | any type but department and campus | **to confirm with Panos** |
 | Archives and buildings | type "other", or a unit only Wikidata names | Anya |
 | Media and publishing; foundations, unions, associations | type "other" | Anya |
 | Units in `wikidata_discover/data/exclusions.csv` | only rows with the decision "approve" | Anya, one by one |

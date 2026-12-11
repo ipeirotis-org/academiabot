@@ -190,6 +190,32 @@ _ORG_P31 = {"trade union", "labor union", "local union", "learned society"}
 _BUILDING_NAME = re.compile(r"\b(heating plant|health clinic|playhouse|archives?|special collections)\b")
 
 
+# Clinics (Anya, 2026-12-11, to confirm with Panos): law clinics, legal services, and health
+# clinics run as a service. The whole word "clinic": "Clinical Psychology" never matches.
+_CLINIC_NAME = re.compile(r"\bclinics?\b(?! (management|administration))|\blegal (services|aid)\b")
+_CLINIC_P31 = {"legal clinic", "clinic", "free clinic", "health clinic", "legal aid society"}
+_CLINIC_PAGE = re.compile(r"/clinics?(/|$)")
+_DEGREE_NAME = re.compile(r"\b(phd|ph d|doctor|doctorate|doctoral|master|masters|bachelor|bachelors|degree|mba|jd|llm|ma|ms|ba|bs)\b")
+
+
+def is_clinic(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str] = None,
+              website: Optional[str] = None) -> bool:
+    """A clinic at any university, by the whole word in its name, its Wikidata type, or its own
+    web address (.../clinics). A department, a school named as one ("Cleveland Clinic Lerner College of
+    Medicine"), and a degree program are not clinics. Pure."""
+    n = norm(name)
+    labels = {(l or "").lower().strip() for l in p31_labels}
+    if unit_type in ("department", "campus") or type_from_name(name) in ("department", "school", "faculty"):
+        # "Brooklyn College Health Clinic": the college is its parent; Wikidata's type decides.
+        return bool(labels & _CLINIC_P31) and unit_type != "department"
+    if _DEGREE_NAME.search(n.replace("master s", "masters")) or any(any(d in l for d in _DEGREE_P31) for l in labels):
+        return False
+    if labels & _CLINIC_P31 or _CLINIC_NAME.search(n):
+        return True
+    return unit_type in ("program", "other") and bool(_CLINIC_PAGE.search(
+        re.sub(r"^[a-z]+://[^/]+", "", (website or "").lower().split("?")[0].split("#")[0])))
+
+
 def is_admin_division(name: str) -> bool:
     """"Division of Enrollment Management": yes. "Division of Engineering and Applied
     Science", "Biological Sciences Division", "Division of Administration of Justice": no. Pure."""
@@ -215,7 +241,8 @@ def strip_parent_name(label: str, parent_name: str) -> str:
 
 
 def week8_out(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str] = None, p31_qids: Iterable[str] = (),
-              wikidata_only: bool = False, has_academic_children: bool = False) -> Optional[str]:
+              wikidata_only: bool = False, has_academic_children: bool = False,
+              website: Optional[str] = None) -> Optional[str]:
     """The reason a unit is out by the week 8 additions, or None. Most kinds look only at a unit
     typed "other", so a school, department, or program is never removed by a name word. Pure."""
     n = norm(name)
@@ -227,6 +254,8 @@ def week8_out(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str
     degree = any(any(d in l for d in _DEGREE_P31) for l in labels)
     if (labels & _K12_P31 or _K12_NAME.search(n)) and unit_type not in ("department", "program", "campus") and not degree:
         return f"out of scope: a school for children, K-12 ({W8_TAG}; {TO_CONFIRM})"
+    if is_clinic(name, p31_labels, unit_type, website):
+        return f"out of scope: clinic, not a degree program ({W8_TAG}; {TO_CONFIRM})"
     if n == "department of student affairs" or (n.endswith("public safety department") and wikidata_only):
         return f"out of scope: office (rule 6; {W8_TAG})"
     if (other or (wikidata_only and unit_type not in ("department", "program"))) and _BUILDING_NAME.search(n):
@@ -244,9 +273,21 @@ def week8_out(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str
     return None
 
 
+def flagged_by_list(rows: Iterable[dict], university_qid: str, parent_name: str, name: str) -> Optional[str]:
+    """A flag for a unit the reviewer kept but is not sure of: decision "flag", or a kept
+    ("strike") row whose recommendation is "unsure". Pure."""
+    for r in rows:
+        d = (r.get("decision") or "").strip().lower()
+        if (d == "flag" or (d == "strike" and (r.get("recommendation") or "") == "unsure")) \
+                and r.get("university_qid") == university_qid \
+                and norm(r.get("parent") or "") == norm(parent_name) and norm(r.get("name") or "") == norm(name):
+            return f"check: kept by the reviewer, a person decides whether it is a unit: {r.get('reason')} ({W8_TAG})"
+    return None
+
+
 def excluded_by_list(rows: Iterable[dict], university_qid: str, parent_name: str, name: str) -> Optional[str]:
     """The reason in the reviewed exclusion list (data/exclusions.csv). Only a row whose
-    decision is "approve" counts; blank and "strike" rows do nothing. Pure."""
+    decision is "approve" counts; blank, "strike", and "flag" rows remove nothing. Pure."""
     for r in rows:
         if (r.get("decision") or "").strip().lower() == "approve" and r.get("university_qid") == university_qid \
                 and norm(r.get("parent") or "") == norm(parent_name) and norm(r.get("name") or "") == norm(name):

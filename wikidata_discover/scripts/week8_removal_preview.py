@@ -44,7 +44,7 @@ def preview(doc: dict, snap: dict, exclusions: List[dict]) -> List[dict]:
         kids = [units[q] for q in hf.snapshot_children(snap, n["qid"])] \
             if n.get("qid") in units and mr.is_continuing_education(n["name"]) else []
         academic = any(hf.classify_snapshot_unit(k)[0] in ("school", "department", "program") for k in kids)
-        why = mr.week8_out(n["name"], labels, t, [p.get("qid") for p in su.get("P31") or []], wd_only, academic)
+        why = mr.week8_out(n["name"], labels, t, [p.get("qid") for p in su.get("P31") or []], wd_only, academic, n.get("website"))
         if not why and t != n["unit_type"] and t not in mr.PROTECTED_TYPES:
             scope, reason = mr.scope(n["name"], [], doc["university_label"])
             why = reason if scope == "no" else None
@@ -56,7 +56,7 @@ def preview(doc: dict, snap: dict, exclusions: List[dict]) -> List[dict]:
         for p in n["parent_ids"]:
             listed = [r for r in exclusions if r["university_qid"] == uni and mr.norm(r["name"]) == mr.norm(n["name"])
                       and mr.norm(r["parent"]) == mr.norm(name.get(p, ""))]
-            if listed and listed[0].get("decision", "").strip().lower() != "strike":
+            if listed and listed[0].get("decision", "").strip().lower() not in ("strike", "flag"):
                 ok = mr.excluded_by_list(exclusions, uni, name.get(p, ""), n["name"])
                 row(n, "remove" if ok else "pending", "exclusion list", listed[0]["reason"])
                 if ok:
