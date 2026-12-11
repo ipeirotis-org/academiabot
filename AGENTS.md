@@ -978,33 +978,30 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   hierarchy files and the snapshot next to each (`<run>/hierarchy/<QID>/snapshot.json`) and
   writes `results/review/proposals.csv` (kinds `duplicate`, rule 9.4, and `wrong_type`, rule
   9.5; blank `decision`, `reviewer`, `notes`, kept by `proposal_id` on a rerun) and
-  `proposal_counts.csv`. Strong: a shared website, ISNI, Ringgold, or ROR, or the same location
-  under the same parent; else weak. Only units are paired (nodes, and snapshot items typed
+  `proposal_counts.csv`. Strong: a shared website, ISNI, Ringgold, or ROR; else weak. A
+  shared location or street address alone is weak (Anya, 2026-12-11: 48 Teachers College pairs
+  shared one building). Run on the 12 files: 6 strong, 193 weak, 28 wrong types. Only units are paired (nodes, and snapshot items typed
   school, department, program, or campus that the rules keep). A wrong type needs our type to
   agree with the name; a school or college typed "faculty" is never listed. Wikidata reads go
   to `results/review/wikidata_reads/<QID>/`. Never writes to Wikidata. Test run 2026-12-08 on
   Caltech (`discover-20261208T120653Z-e39249`) and MIT (`discover-20261208T171451Z-222805`):
   1 strong duplicate (MIT Biology, Q104101084 and Q6716283), 2 wrong types (MIT programs typed
   academic department), 5 pairs skipped as out of scope (telescopes, sports teams).
-- Annotation pilot 3 (branch `anya-review`, 2026-12-08): `python -m wikidata_discover.annotation_pilot_v3
-  --seed N FILE...` draws 100 units (50 confident, 50 uncertain; definitions and draw in the module
-  docstring) from the 12 final hierarchy files and `results/review/proposals.csv`. Same columns
-  as pilot v2; instructions from `data/annotation_instructions_v2b.md` (title and intro changed).
-  Question 2 shows the pipeline's QID or, on at least 15 uncertain rows, a planted item (a
-  duplicate's other item, a QID removed under Q1, or an unchosen alignment candidate).
-  `internal/answers_internal.csv` marks every row (`shown_item_origin`, `planted_kind`,
-  `counts_as_pipeline_error` "never (planted)"): planted rows never count as pipeline errors.
-  The real draw refuses fewer than 12 universities; `--test` takes any files, drops the cap, and
-  never uploads. `--upload` puts every file in `gs://academiabot/annotation_pilot/v3/`
-  (answers_internal under `internal/`) with if_generation_match=0, after checking that none exists.
-  Not yet drawn. Confident (Anya, 2026-12-08, `DEFINITIONS`, also in pilot_meta.json): linked,
-  orphan, or new; the saved page names the unit; no flags except "wrong P31 ... faculty" on a
-  school or college and a Q4 "propose P749" with a saved page (a Q4 "check" still counts). New
-  units have no QID, so the draw first takes just enough confident rows with a QID to reach 60
-  rows with an item (`confident_draw` "with item (minimum)", else "whole pool"; weight by it).
-  Test 2026-12-08 on Caltech and MIT (seed 20261208): pools Caltech 33 confident, 9 uncertain;
-  MIT 65 confident, 37 uncertain; 56 rows with an item (two universities cannot reach 60).
-  Caltech's final file is to be rerun with the Q6 extension after the job (Anya, 2026-12-08).
+- Annotation pilot 3 (branch `anya-review`): `python -m wikidata_discover.annotation_pilot_v3
+  --seed N FILE... --proposals CSV [--upload]` draws 100 units (50 confident, 50 uncertain;
+  definitions and draw in the module docstring) from the 12 final files. Changed 2026-12-11:
+  outside annotators (Time Etc, coordinated by Shuo) check the pipeline's answers, so there are no
+  planted items and no quota of rows with an item. Question 2 is on rows with an item, question 3
+  (search Wikidata) on rows without one. `annotation_sheet.xlsx` has a dropdown in every answer
+  cell; instructions are `data/annotation_instructions_v3.md`, with no project terms (a test checks).
+  The strata and flags are only in `internal/answers_internal.csv`; `pipeline_answer` is item, new, or
+  undecided (a "found" on an undecided row is never a pipeline error). The register "merged into"
+  note no longer makes a unit uncertain (changed after the first draw, before the upload;
+  `changes` in `internal/pilot_meta.json`). Drawn and uploaded 2026-12-11, seed 20261211, to
+  `gs://academiabot/annotation_pilot/v3/` (never overwritten): confident 7 item, 43 new;
+  uncertain 19 item, 27 new, 4 undecided. Local inputs and draws: `results/runs/review_20261211/`.
+- `docs/SCOPE_GAPS.md`: non-academic units in the 12 final files (2026-12-11), for a later
+  decision. The files were not rerun.
 - Week 8 additions (2026-12-11, branch `anya-week-8`; `docs/MODELING_RULES.md` section 12): with
   `--apply-rules`, `modeling_rules.week8_out` and the reviewed `data/exclusions.csv` (only rows
   with decision "approve") leave out more units, inside `hierarchy_file.leave_out_more`, so before
