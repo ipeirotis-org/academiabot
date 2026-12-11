@@ -1,0 +1,13 @@
+university_qid,university,nodes,new,linked,orphan,pending,uncertain,saved_pages,build_cost_usd,replay_cost_usd,run_id,file
+Q161562,California Institute of Technology,41,39,0,0,1,0,41,8.16,0.00,discover-20261211T070135Z-fe1a79,gs://academiabot/runs/discover-20261211T070135Z-fe1a79/hierarchy/Q161562.json
+Q49108,Massachusetts Institute of Technology,101,55,7,38,0,0,94,10.86,0.00,discover-20261211T070557Z-f60b6d,gs://academiabot/runs/discover-20261211T070557Z-f60b6d/hierarchy/Q49108.json
+Q41506,Stanford University,246,78,20,139,0,8,196,15.53,0.00,discover-20261211T132433Z-720d26,gs://academiabot/runs/discover-20261211T132433Z-720d26/hierarchy/Q41506.json
+Q131252,University of Chicago,277,241,5,19,9,2,261,30.86,0.00,discover-20261211T113742Z-4890f4,gs://academiabot/runs/discover-20261211T113742Z-4890f4/hierarchy/Q131252.json
+Q1068752,Howard University,227,201,4,21,0,0,215,17.86,0.00,discover-20261211T071055Z-d7ee0c,gs://academiabot/runs/discover-20261211T071055Z-d7ee0c/hierarchy/Q1068752.json
+Q168756,"University of California, Berkeley",216,140,9,64,0,2,199,24.05,0.00,discover-20261211T122841Z-8e71a1,gs://academiabot/runs/discover-20261211T122841Z-8e71a1/hierarchy/Q168756.json
+Q579968,University of Missouri,177,105,4,63,0,4,128,14.03,0.00,discover-20261211T072134Z-739cfe,gs://academiabot/runs/discover-20261211T072134Z-739cfe/hierarchy/Q579968.json
+Q49088,Columbia University,556,354,11,124,5,61,247,39.81,0.01,discover-20261211T134957Z-dc4c6f,gs://academiabot/runs/discover-20261211T134957Z-dc4c6f/hierarchy/Q49088.json
+Q49213,University of Texas at Austin,192,126,10,55,0,0,122,26.39,0.00,discover-20261211T072934Z-f63f5b,gs://academiabot/runs/discover-20261211T072934Z-f63f5b/hierarchy/Q49213.json
+Q230492,University of Michigan,304,190,27,82,0,4,33,29.44,0.00,discover-20261211T124433Z-560216,gs://academiabot/runs/discover-20261211T124433Z-560216/hierarchy/Q230492.json
+Q49210,New York University,431,301,12,62,0,55,197,34.32,0.00,discover-20261211T141856Z-600841,gs://academiabot/runs/discover-20261211T141856Z-600841/hierarchy/Q49210.json
+Q762266,City University of New York,303,258,22,20,0,2,278,33.96,0.00,discover-20261211T130554Z-e53cf4,gs://academiabot/runs/discover-20261211T130554Z-e53cf4/hierarchy/Q762266.json
