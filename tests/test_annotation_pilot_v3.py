@@ -184,14 +184,14 @@ def sample_of(seed=3, n=12):
     return ap.draw(rows_of([university(i) for i in range(n)]), seed)
 
 
-def test_every_item_shown_is_the_pipelines_own_and_rows_without_one_ask_question_3():
+def test_every_row_asks_question_2_or_3_and_shows_what_the_key_says():
     sample = sample_of()
     other = ap.draw([{**r, "alignment": "uncertain"} for r in rows_of(
         [university(i) for i in range(12)])], 3)
     sheet, internal = ap.sheets(sample, {}, {})
     for s, i in zip(sheet, internal):
-        assert s["Wikidata link"] == (f"https://www.wikidata.org/wiki/{i['pipeline_qid']}" if i["pipeline_qid"] else "")
-        assert (s[ap.Q2], s[ap.Q3], s[ap.Q3_LINK]) == (("", "skip", "skip") if i["pipeline_qid"] else ("skip", "", ""))
+        assert s["Wikidata link"] == (f"https://www.wikidata.org/wiki/{i['shown_qid']}" if i["shown_qid"] else "")
+        assert (s[ap.Q2], s[ap.Q3], s[ap.Q3_LINK]) == (("", "skip", "skip") if i["shown_qid"] else ("skip", "", ""))
         assert s[ap.Q1] == "" and s[ap.NOTES] == "" and s[ap.MINUTES] == ""
     assert {i["pipeline_answer"] for i in internal} == {"item", "new"}
     undecided = [r for r in other if not r["pipeline_qid"]]
@@ -303,3 +303,26 @@ def test_a_revision_goes_to_its_own_folder_and_leaves_the_first_upload_alone(tmp
     with pytest.raises(SystemExit, match="looks like r2"):
         ap.upload(tmp_path, b, "../x")
     assert any("revision r2" in c and "before anything was sent" in c for c in ap.CHANGES)
+
+
+def test_15_uncertain_rows_without_an_item_show_a_planted_one_and_the_units_stay_the_same():
+    rows = rows_of([university(i) for i in range(12)])
+    s, without = ap.draw(rows, 3), ap.draw(rows, 3, n_plant=0)
+    assert [(r["item_id"], r["university_qid"], r["node_id"]) for r in s] == \
+        [(r["item_id"], r["university_qid"], r["node_id"]) for r in without]          # the r2 units and order
+    planted = [r for r in s if r["shown_item_origin"] == "planted"]
+    assert len(planted) == ap.PLANT_ROWS
+    for r in planted:
+        assert r["stratum"] == "uncertain" and not r["pipeline_qid"] and r["planted_kind"] in ap.PLANT_KINDS
+        assert r["shown_qid"] == r["plant_options"][r["planted_kind"]] and r["questions"] == "1 and 2"
+        assert r["counts_as_pipeline_error"] == "never for question 2 (planted)"
+    assert all(r["shown_qid"] == r["pipeline_qid"] for r in s if r["shown_item_origin"] != "planted")
+    assert any("planted rows" in p for p in ap.check(without))
+    assert any("revision r3" in c for c in ap.CHANGES)
+
+
+def test_what_can_be_planted():
+    n = node("x", "Music", None, "uncertain", cands=["Q50"],
+             flags=["same QID Q40 as another unit of this tree; QID removed until a person decides"])
+    assert ap.plant_options(n, {}) == {"q1_removed_qid": "Q40", "unchosen_candidate": "Q50"}
+    assert ap.plant_options(node("y", "Art", "Q6", "linked"), {"Q6": ["Q7"]}) == {"duplicate_other_item": "Q7"}

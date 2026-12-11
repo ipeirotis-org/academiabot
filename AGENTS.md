@@ -990,8 +990,8 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
 - Annotation pilot 3 (branch `anya-review`): `python -m wikidata_discover.annotation_pilot_v3
   --seed N FILE... --proposals CSV [--upload]` draws 100 units (50 confident, 50 uncertain;
   definitions and draw in the module docstring) from the 12 final files. Changed 2026-12-11:
-  outside annotators (Time Etc, coordinated by Shuo) check the pipeline's answers, so there are no
-  planted items and no quota of rows with an item. Question 2 is on rows with an item, question 3
+  outside annotators (Time Etc, coordinated by Shuo) check the pipeline's answers, so the
+  planted items and the 60-row quota were dropped (the planted items came back in r3, below). Question 2 is on rows with an item, question 3
   (search Wikidata) on rows without one. `annotation_sheet.xlsx` has a dropdown in every answer
   cell; instructions are `data/annotation_instructions_v3.md`, with no project terms (a test checks).
   The strata and flags are only in `internal/answers_internal.csv`; `pipeline_answer` is item, new, or
@@ -1004,6 +1004,11 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   rows with an item in each group, because 7 was too few. Same seed. Confident 20 item, 30 new;
   uncertain 20 item, 27 new, 3 undecided. Rows with an item are oversampled, so use `draw_weight`
   for a rate over a whole group. The files in `v3/` itself are superseded.
+  **Now send r3** (`--revision r3`, `v3/r3/`, 2026-12-11): planted items are back (Anya). The same 100
+  units and order as r2, but 15 uncertain rows without a pipeline item show a likely wrong item
+  in question 2 (`shown_item_origin`, `planted_kind` in the key), not question 3. They never
+  count as pipeline errors. A planted item can be right: P025 (CUNY School of Professional
+  Studies) and P030 (NYU History) look right, so a "yes" there is not an annotator's error.
 - `docs/SCOPE_GAPS.md`: non-academic units in the 12 final files (2026-12-11), for a later
   decision. The files were not rerun.
 - Week 8 additions (2026-12-11, branch `anya-week-8`; `docs/MODELING_RULES.md` section 12): with

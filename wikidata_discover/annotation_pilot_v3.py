@@ -1,8 +1,13 @@
 """Annotation pilot 3 (Anya, 2026-12-08; changed 2026-12-11): 100 units from the 12 week 8 files.
 
-Outside annotators answer it, to check the pipeline's answers. It does not test the annotators:
-every Wikidata item shown is the pipeline's own answer (no planted items). Question 1: is the unit part of its parent. Question 2, on rows with an item: is the
-item the same unit. Question 3, on rows without one: search Wikidata for it.
+Outside annotators answer it, to check the pipeline's answers. Question 1: is the unit part of
+its parent. Question 2, on rows that show a Wikidata item: is the item the same unit. Question
+3, on rows that show none: search Wikidata for it.
+
+Planted items (put back 2026-12-11, revision r3): on PLANT_ROWS (15) uncertain rows where the
+pipeline has no item, question 2 shows a likely wrong one: a duplicate's other item, a QID
+removed under Q1, or a candidate that alignment did not choose. answers_internal.csv marks
+them (`shown_item_origin`, `planted_kind`). They never count as pipeline errors in question 2.
 
 Strata (50 and 50; pilot_meta.json has them as `definitions`; annotators never see them):
 - confident: alignment linked, orphan, or new; the saved page names the unit; and no flags
@@ -25,7 +30,12 @@ Draw (one random.Random(seed), in this order; the seed is in pilot_meta.json):
    and CAP rows in all from one university. Items are drawn more often than they occur, so a rate
    for a whole group needs `draw_weight` (pool rows per drawn row of the same kind).
 3. All rows are shuffled and numbered P001 to P100.
-The program checks 50/50, at least 20 rows with an item in each group, the cap, and that each unit is there once, and stops when one fails.
+4. 15 random rows of the uncertain rows without an item, among those with something to plant, get a
+   planted item. They take a kind in turn, the first one available. This step comes last, so the
+   100 units and their order are the same as in revision r2.
+The program checks 50/50, at least 20 rows with an item of
+the pipeline in each group, at least 15 planted rows, the cap, and that each unit is there
+once, and stops when one fails.
 
 Inputs: hierarchy files (gs:// or local) and their saved pages (BigQuery evidence text_path),
 labels and descriptions by one read-only SPARQL query (saved). No AI call, no Wikidata write.
@@ -34,9 +44,9 @@ and stops before any upload when one file is already there, so nothing is overwr
 files for annotators are in v3/; the answer key and pilot_meta.json are in v3/internal/.
 
   python -m wikidata_discover.annotation_pilot_v3 --test FILE...      # any files, no upload
-  python -m wikidata_discover.annotation_pilot_v3 --seed N FILE... [--upload --revision r2]   # 12 files
+  python -m wikidata_discover.annotation_pilot_v3 --seed N FILE... [--upload --revision r3]   # 12 files
 
-Revision r2 (v3/r2/) is the one to send; the first upload, in v3/ itself, is replaced by it.
+Revision r3 (v3/r3/) is the one to send; it replaces r2 (v3/r2/) and the first upload (v3/).
 """
 from __future__ import annotations
 
@@ -57,7 +67,9 @@ TEST_OUT = RESULTS / "annotation_pilot_v3_test"
 TEMPLATE = Path(__file__).resolve().parent / "data" / "annotation_instructions_v3.md"
 BUCKET_DIR = "annotation_pilot/v3"
 N_CONFIDENT, N_UNCERTAIN, CAP, CONF_CAP = 50, 50, 15, 8
-ITEM_ROWS = 20                       # rows with a Wikidata item, in each group
+ITEM_ROWS = 20                       # rows with the pipeline's own item, in each group
+PLANT_ROWS = 15
+PLANT_KINDS = ("duplicate_other_item", "q1_removed_qid", "unchosen_candidate")
 MAX_WORDS = 100
 SKIP = "skip"
 Q1, Q1_QUOTE = "Question 1: is the unit part of it?", "Question 1: words from the page"
@@ -70,7 +82,8 @@ TO_FILL = [Q1, Q1_QUOTE, Q2, Q3, Q3_LINK, NOTES, MINUTES]
 INTERNAL_COLUMNS = ["item_id", "university_qid", "university_label", "node_id", "run_id", "node_version",
                     "unit_name", "stratum", "uncertain_reasons", "alignment", "flags", "name_on_page",
                     "page_outcome", "evidence_id", "pipeline_qid", "pipeline_answer", "questions",
-                    "counts_as_pipeline_error", "draw_weight"]
+                    "counts_as_pipeline_error", "draw_weight", "shown_qid", "shown_item_origin",
+                    "planted_kind", "expected_question_2"]
 
 
 # ── excerpt (from pilot v1, make_pilot.py) ───────────────────────────────
@@ -134,6 +147,26 @@ def name_on_page(n: dict) -> str:
     return "yes" if "yes" in vals else (sorted(vals)[0] if vals else "no saved page")
 
 
+def plant_options(n: dict, dup_partners: Dict[str, List[str]]) -> Dict[str, str]:
+    """{kind: QID} of items that could be planted for question 2 on this unit. Pure."""
+    out: Dict[str, str] = {}
+    q = n.get("qid")
+    others = [d for d in (n.get("wikidata_duplicates") or []) + dup_partners.get(q or "", []) if d and d != q]
+    if others:
+        out["duplicate_other_item"] = sorted(set(others))[0]
+    for f in n.get("flags") or []:
+        m = re.search(r"same QID (Q\d+) .*QID removed", f)
+        if m:
+            out["q1_removed_qid"] = m.group(1)
+            break
+    for c in n.get("alignment_candidates") or []:
+        if not c.get("chosen") and c.get("qid") and c["qid"] != q and c["qid"] not in out.values() \
+                and "merge check" not in (c.get("found_by") or []):
+            out["unchosen_candidate"] = c["qid"]
+            break
+    return out
+
+
 # Flags that do not make a unit uncertain (Anya, 2026-12-08).
 _FACULTY_FIT = re.compile(r"^wrong P31 reported: the name says school, P31 says faculty \(")
 _REGISTER_MERGE = re.compile(r"^register: n\d+ merged into n\d+ \(")
@@ -156,7 +189,10 @@ CHANGES = ["2026-12-11, after the first draw (seed 20261211) and before any uplo
            "quota of rows with an item, and a question 3 (search Wikidata) on rows without an item.",
            "2026-12-11, revision r2, after the first upload to v3/ and before anything was sent to annotators: 20 "
            "rows with a Wikidata item in each group (the first upload had 7 confident and 19 uncertain, too few to "
-           "check the matches). Same seed. Revision r2 is in v3/r2/ and replaces the files in v3/."]
+           "check the matches). Same seed. Revision r2 is in v3/r2/ and replaces the files in v3/.",
+           "2026-12-11, revision r3, after r2 was uploaded: planted items are back (Anya). 15 uncertain rows without "
+           "a pipeline item show a likely wrong item in question 2 instead of question 3. The 100 units, their "
+           "order, and the seed are the same as in r2. Revision r3 is in v3/r3/ and replaces r2."]
 
 
 def counted_flags(n: dict) -> List[str]:
@@ -200,6 +236,11 @@ def pool(doc: dict, proposals: List[dict]) -> List[dict]:
         for q in (p.get("qid"), p.get("other_qid")):
             if q:
                 p_qids[q].append(p["kind"])
+    partners: Dict[str, List[str]] = defaultdict(list)
+    for p in proposals:
+        if p.get("university_qid") == uq and p["kind"] == "duplicate" and p.get("qid") and p.get("other_qid"):
+            partners[p["qid"]].append(p["other_qid"])
+            partners[p["other_qid"]].append(p["qid"])
     rows = []
     for n in doc.get("nodes") or []:
         if n["node_id"] == "root" or n.get("unit_type") == "university":
@@ -217,7 +258,8 @@ def pool(doc: dict, proposals: List[dict]) -> List[dict]:
                      "source_url": ev.get("url") or n.get("source_url") or "", "evidence_id": ev.get("evidence_id") or "",
                      "page_outcome": ev.get("outcome") or "", "name_on_page": name_on_page(n),
                      "alignment": n.get("alignment") or "", "flags": " | ".join(n.get("flags") or []),
-                     "pipeline_qid": n.get("qid") or "", "stratum": stratum, "uncertain_reasons": "; ".join(why)})
+                     "pipeline_qid": n.get("qid") or "", "stratum": stratum, "uncertain_reasons": "; ".join(why),
+                     "plant_options": plant_options(n, partners)})
     return rows
 
 
@@ -237,7 +279,7 @@ def allocate(avail: Dict[str, int], total: int, cap: Dict[str, int]) -> Dict[str
 
 
 def draw(rows: List[dict], seed: int, n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAIN, cap: int = CAP,
-         conf_cap: int = CONF_CAP, n_item: int = ITEM_ROWS) -> List[dict]:
+         conf_cap: int = CONF_CAP, n_item: int = ITEM_ROWS, n_plant: int = PLANT_ROWS) -> List[dict]:
     """The sample, shuffled and numbered. Pure."""
     rng = random.Random(seed)
     pools: Dict[Tuple[str, str, bool], List[dict]] = {}
@@ -272,11 +314,20 @@ def draw(rows: List[dict], seed: int, n_conf: int = N_CONFIDENT, n_unc: int = N_
         else:
             r.update(pipeline_answer="undecided", questions="1 and 3",
                      counts_as_pipeline_error="never for question 3 (the pipeline did not decide)")
+        r.update(shown_qid=r["pipeline_qid"], planted_kind="", expected_question_2="",
+                 shown_item_origin="pipeline" if r["pipeline_qid"] else "none")
+    plantable = [r for r in sample if r["stratum"] == "uncertain" and not r["pipeline_qid"] and r["plant_options"]]
+    for i, r in enumerate(rng.sample(plantable, min(n_plant, len(plantable)))):
+        kind = next(k for k in PLANT_KINDS[i % 3:] + PLANT_KINDS[:i % 3] if k in r["plant_options"])
+        # Likely wrong, not surely: an unchosen candidate can be the unit.
+        r.update(shown_qid=r["plant_options"][kind], shown_item_origin="planted", planted_kind=kind,
+                 questions="1 and 2", expected_question_2="likely no (planted)",
+                 counts_as_pipeline_error="never for question 2 (planted)")
     return sample
 
 
 def check(sample: List[dict], n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAIN, cap: int = CAP,
-          n_item: int = ITEM_ROWS) -> List[str]:
+          n_item: int = ITEM_ROWS, n_plant: int = PLANT_ROWS) -> List[str]:
     """Quota problems, or []. Pure."""
     p = []
     c = Counter(r["stratum"] for r in sample)
@@ -286,6 +337,9 @@ def check(sample: List[dict], n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAI
         items = sum(1 for r in sample if r["stratum"] == s and r["pipeline_qid"])
         if items < n_item:
             p.append(f"{items} {s} rows with a Wikidata item, expected at least {n_item}")
+    planted = sum(1 for r in sample if r["shown_item_origin"] == "planted")
+    if planted < n_plant:
+        p.append(f"{planted} planted rows, expected at least {n_plant}")
     per = Counter(r["university_qid"] for r in sample)
     if per and max(per.values()) > cap:
         p.append(f"a university has {max(per.values())} rows (cap {cap})")
@@ -304,7 +358,7 @@ def sheets(sample: List[dict], pages: Dict[str, dict], wd: Dict[str, Tuple[str, 
     """(annotation sheet rows, answers_internal rows). The sheet has no stratum. Pure."""
     sheet, internal = [], []
     for r in sorted(sample, key=lambda r: r["item_id"]):
-        q = r["pipeline_qid"]
+        q = r["shown_qid"]
         label, desc = wd.get(q, ("", "")) if q else ("", "")
         row = {"Row": r["item_id"], "University": r["university_label"], "Unit": r["unit_name"],
                "Part of": r["proposed_parent"], "Web page": r["source_url"],
@@ -485,14 +539,14 @@ def build(files: List[str], seed: int, out: Path, proposals_csv: Path, test: boo
         nc = min(N_CONFIDENT, sum(v for (u, s), v in avail.items() if s == "confident"))
         nu = min(N_UNCERTAIN, sum(v for (u, s), v in avail.items() if s == "uncertain"))
         sample = draw(rows, seed, nc, nu, cap=100, conf_cap=100)
-        problems = check(sample, nc, nu, cap=100, n_item=0)
+        problems = check(sample, nc, nu, cap=100, n_item=0, n_plant=0)
     else:
         sample = draw(rows, seed)
         problems = check(sample)
         if problems:
             raise SystemExit("the sample breaks a rule: " + "; ".join(problems))
     pages = pages_fn([r["evidence_id"] for r in sample])
-    wd = labels_fn([r["pipeline_qid"] for r in sample], out / "internal")
+    wd = labels_fn([r["shown_qid"] for r in sample], out / "internal")
     sheet, internal = sheets(sample, pages, wd)
     text = TEMPLATE.read_text(encoding="utf-8")
     write_csv(out / "annotation_sheet.csv", sheet, SHEET_COLUMNS)
@@ -508,7 +562,9 @@ def build(files: List[str], seed: int, out: Path, proposals_csv: Path, test: boo
             "pipeline_answer": dict(Counter(r["pipeline_answer"] for r in sample)),
             "pipeline_answer_by_stratum": {f"{s} {a}": n for (s, a), n in sorted(
                 Counter((r["stratum"], r["pipeline_answer"]) for r in sample).items())},
-            "rows_with_item_per_group": None if test else ITEM_ROWS, "problems": problems,
+            "rows_with_item_per_group": None if test else ITEM_ROWS, "shown_item_origin": dict(Counter(r["shown_item_origin"] for r in sample)),
+            "planted_kind": dict(Counter(r["planted_kind"] for r in sample if r["planted_kind"])),
+            "problems": problems,
             "method": __doc__.split("Draw (")[1].split("Inputs:")[0].strip()}
     (out / "internal" / "pilot_meta.json").write_text(json.dumps(meta, indent=2))
     return meta
@@ -529,7 +585,7 @@ def main(argv=None) -> None:
         raise SystemExit("--test never uploads. Nothing was run.")
     out = Path(a.out) if a.out else (TEST_OUT if a.test else OUT)
     meta = build(a.files, a.seed, out, Path(a.proposals), a.test)
-    config.console.print(json.dumps({k: meta[k] for k in ("sizes", "per_university", "pipeline_answer_by_stratum",
+    config.console.print(json.dumps({k: meta[k] for k in ("sizes", "per_university", "pipeline_answer_by_stratum", "planted_kind",
                                                           "problems")}, indent=1))
     if a.upload:
         from google.cloud import storage
