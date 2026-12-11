@@ -678,12 +678,18 @@ the 6 schools (one list alone: 0.98, 0.92 on average). Every judge lowered recal
 - A script that computes agreement with your verdicts. Then the analyses: worker
   accuracy, Dawid-Skene against a simple majority, the effect of showing the verifier's
   answer, and research question S2 (section 8).
+- A qualification test that every paid worker (Time Etc, then Prolific) answers first: 12
+  rows, 10 answers known because the test changed the row on purpose. Built on 2026-12-11
+  (`wikidata_discover/eval/qualification.py`). `SPECS.md` has the six rules against
+  low-effort answers that every paid task follows.
 
 **You check it by:**
 
 1. Do the task yourself as a worker. Ask Panos to do 10 items. Fix every instruction that
    confused either of you.
 2. Recompute one reported number by hand from the raw rows.
+3. Answer the qualification test with "yes", "yes", and "not found" on every row. Score it.
+   It must fail.
 
 **You do yourself:**
 
@@ -695,6 +701,8 @@ the 6 schools (one list alone: 0.98, 0.92 on average). Every judge lowered recal
    - **supported:** does the saved page show it? Write no when there is no page.
    - **alignment:** is its QID, or "new", right?
 3. After the pilot, read every item where workers disagreed.
+4. Before the qualification test goes to a worker, check its answer key
+   (`internal/answer_key.csv`): change each "to confirm" to "confirmed", or correct it.
 
 Budget guide: about 20 cents per unit in the old project.
 
@@ -954,6 +962,9 @@ The queries are in `docs/SPARQL_QUERIES.md`. Paste them into https://query.wikid
 - **Cache.** Stored LLM answers. A second run reads the stored answer and does not pay
   for a new call.
 - **Gold item.** A review item whose right answer we know, mixed in to check reviewers.
+- **Qualification test.** A short sheet of gold items that a paid worker answers before the
+  main sheet. A worker who fails it gets no more rows.
+- **Time Etc.** A service of paid virtual assistants. Panos uses its credits for annotation.
 - **Run log.** Our record of everything a run did: every LLM call, every page fetched,
   every unit proposed. Lives in BigQuery and Cloud Storage.
 - **Provider.** An LLM company: OpenAI, Anthropic, Google (Gemini).

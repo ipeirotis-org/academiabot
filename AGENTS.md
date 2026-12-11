@@ -28,12 +28,14 @@ academiabot/
 │   ├── node_register.py         # Stable node ids: the register in gs://academiabot/hierarchy/<QID>/ids.json
 │   ├── alignment.py             # Week 6: six read-only searches and the decision (choose, yes-no)
 │   ├── a1_eval.py               # Research question A1: run (searches, decisions) and score (rates)
-│   ├── data/                    # study_away_sites.json, extra_intermediates.pem (pinned CA certificate)
+│   ├── data/                    # study_away_sites.json, extra_intermediates.pem (pinned CA certificate),
+│   │                            #   qualification_instructions.md (the test sheet's instructions)
 │   ├── cloud/collect_function.py # Cloud Function (gen 2) entry point: one time slice of a run, on a schedule
 │   ├── requirements.txt
 │   ├── eval/                    # Ground truth for 12 universities + run_eval.py harness;
 │   │                            #   dept_scorer.py scores a department list against a department CSV
 │   │                            #   verifier.py and minicheck.py: does the saved page support the claim (week 6)
+│   │                            #   qualification.py: the 12-row test that paid annotators answer first
 │   ├── results/                 # Output CSVs, universities_us.json, LLM cache
 │   └── scripts/
 │       ├── wikidata_division_discover.py   # Entrypoint
@@ -427,6 +429,40 @@ rules of `annotation-pilot/annotator_instructions.md`; the call is `LLMHelper.ve
 
 Tests: `tests/test_verifier.py`, `tests/test_setup_choice.py`, and the week 6 part of
 `tests/test_judge.py`.
+
+## Qualification test for paid annotators (Panos, 2026-12-11)
+
+`python -m wikidata_discover.eval.qualification build --seed N` and `score KEY_DIR SHEET...`
+(`wikidata_discover/eval/qualification.py`). The rules and the test are in `SPECS.md` (Shuo,
+week 8: "Rules against low-effort answers" and "Qualification test").
+
+- Why: in Anya's 100-row pilot sheet (`gs://academiabot/annotation_pilot/v3/r2/`, built by
+  `annotation_pilot_v3.py` in its `internal/` folder, not in git), the easy answers (yes, yes,
+  not found) are the pipeline's answers, and r2 has no gold items. A lazy worker would make the
+  pipeline look perfect. Even Maria (Time Etc, a trusted annotator) answered "yes" once on a page
+  that did not name the parent (Shuo's feedback, 2026-12-03).
+- `build` reads the 12 hierarchy files and the 100 pilot rows from `--pilot` (default: the r2
+  `internal/` folder: `pilot_meta.json` and `answers_internal.csv`), saved pages from the
+  BigQuery `evidence` table and the bucket, and labels by one read-only SPARQL query. No AI call,
+  no upload, no Wikidata write. It refuses to write into a folder that already has a key.
+- Kinds (`KINDS`): swap_parent 4, other_university_item 2, university_item 1, hidden_item 3,
+  plain 2. A swapped school is ruled out when the page names it in any form (`shown_forms`: the
+  full name, the core, the words before "School of" and their last word, the words after it).
+  This is strict on purpose: "New York" on a CUNY page rules York College out. On 2026-12-11
+  the first rule missed "Gallatin/GPH 4+1 Programs" in an NYU menu; `shown_forms` was added for it.
+- The sheet has the columns, dropdowns, and wording of pilot v3 (copied, because
+  `annotation_pilot_v3.py` is not in the repo). Keep them in step if the pilot sheet changes.
+  The instructions are `data/qualification_instructions.md`: the r2 text with a test header.
+- Output: `test_sheet.xlsx`, `test_sheet.csv`, `INSTRUCTIONS.md`, and `internal/`
+  (`answer_key.csv`, `meta.json`, `pages/<evidence_id>.txt` for the quote check,
+  `wikidata_labels.json`). `internal/` never goes to a worker.
+- Key: `q1/q2/q3_basis` is "constructed" (known by the change), "to confirm" (the pipeline's
+  answer), or "confirmed" (a person checked it). Only constructed answers decide pass or fail
+  (`PASS_SHARE` 0.8: 8 of 10); confirmed ones are reported next to them.
+- First build: seed 20261211, `results/qualification/seed-20261211/` (not in git, not
+  uploaded), 7 universities. Its key was not yet checked by a person.
+
+Tests: `tests/test_qualification.py`.
 
 ## LLM integration details
 
@@ -1082,6 +1118,13 @@ All LLM API keys are stored in **GCP Secret Manager** under project `wikidata-ac
 | `openai-api-key` | OpenAI API key for GPT-4o / Responses API | `llm_helpers.py`, Cloud Functions |
 | `anthropic-api-key` | Anthropic API key for Claude models | `llm_helpers.py` (`ANTHROPIC_API_KEY`) |
 | `gemini-api-key` | Google Gemini API key | `llm_helpers.py` (`GOOGLE_API_KEY`) |
+| `prolific-api-key` | Prolific API key (paid human review; added by Panos 2026-12-07) | no code yet (Shuo's Prolific task) |
+
+Each secret also has its own access list. On 2026-12-11 Anya and Shuo got Secret Accessor on
+`prolific-api-key` for two Google accounts each (a personal one and an NYU one), so they can read
+it with their own accounts. The three LLM keys list only Anya's personal account; the service
+account reads all four through its project role. `gcloud secrets get-iam-policy SECRET` shows
+the list.
 
 **Accessing secrets in code** (via `google-cloud-secret-manager`):
 ```python

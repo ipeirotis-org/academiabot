@@ -439,6 +439,65 @@ one; a worker who took either version is excluded from the other (Prolific's exc
 so no blind answer comes from someone who has seen the verifier's answers. The instructions ask
 workers directly not to use AI tools. A script that computes agreement with your verdicts.
 
+**Rules against low-effort answers (Panos, 2026-12-11).** In the 100-row pilot sheet (Anya,
+`gs://academiabot/annotation_pilot/v3/r2/`), the easy answers are "yes" (parent), "yes"
+(Wikidata item), and "not found" (search). They are also the pipeline's answers. A worker who
+gives them on every row agrees with the pipeline on every row. The pilot then reports no errors,
+and no difference between confident and uncertain units. Revision r2 has no gold items, so
+nobody would see it. Every paid task (Time Etc or Prolific) follows these rules:
+
+1. **Gold items.** About 15% of the rows are gold items whose right answer takes work: "no" for
+   a wrong parent or a wrong Wikidata item, "found" for an item that exists. Score them apart.
+   They never count toward pipeline accuracy.
+2. **The easy answer is not the pipeline's answer.** Ask "What is this unit part of, according to
+   the page?" and offer the proposed parent, two sibling schools, and "the page does not say", in
+   random order. Do the same for the Wikidata item: the pipeline's item, its other candidates,
+   and "none of these". Random clicks then match the pipeline about a quarter of the time.
+3. **A test first.** Each worker answers the qualification test (below) before the main sheet.
+   Only a worker who passes gets more rows (on Prolific, through an allowlist). Shuffle the row
+   order for each worker, so that late, tired rows are not always the same items.
+4. **A web form on Prolific.** It records the time on each row and whether the worker opened the
+   page link. It shows the page text as a picture, so that nobody can paste it into an AI tool
+   (this cut AI use from 27.6% to 15.9% in Veselovsky et al. 2025). Flag rows under about 45
+   seconds, quotes that are not on the saved page, and "page did not load" on a page that our
+   fetcher saved.
+5. **Screening and pay.** On Prolific: an approval rate of 99% or more, a minimum number of
+   earlier approvals, and fluent English. Pay a fair hourly rate, plus a bonus for accuracy on
+   the gold items, announced in the instructions. Prolific limits rejections for wrong answers:
+   read its current rules before you reject a worker, and use the gold items to drop data and
+   set bonuses.
+6. **Overlap.** At least 2 workers on part of the items, and a trusted reference on about 20 of
+   them: Maria (Time Etc), or Shuo or Anya without the pipeline's answers. Each worker then gets
+   an accuracy score.
+
+**Qualification test (built 2026-12-11).** `python -m wikidata_discover.eval.qualification
+build --seed N` writes a 12-row sheet with the columns, dropdowns, and rules of the pilot v3
+sheet. The rows are real units of the 12 week 8 hierarchy files, never one of the 100 pilot
+rows, at most 2 from one university, each with a saved page that names the unit. Ten answers
+are known because the test changes a real row on purpose:
+
+- 4 rows show another school of the same university as the parent. The saved page names the
+  real parent and never the school shown, in any form ("Gallatin", "Schwarzman", "Public
+  Affairs"). Question 1 must be "no".
+- 2 rows show the item of a unit with the same name at another of the 12 universities, and 1
+  row shows the university's own item. Question 2 must be "no".
+- 3 rows hide an item that exists. Question 3 must be "found", with a link to that item or to a
+  duplicate item that the hierarchy file lists.
+- 2 rows are unchanged, so that not every row is a trap.
+
+The other answers on each row are the pipeline's answers, marked "to confirm" in
+`internal/answer_key.csv`. Before the sheet goes out, a person checks the key: each "to
+confirm" becomes "confirmed", or gets the right answer. A worker passes with 8 or more of the
+10 constructed answers right. Confirmed answers are reported next to them. `score KEY_DIR
+SHEET...` also flags the easy answer on every row, blank answers, yes or no without a quote,
+quotes that are not on the saved page, "found" without a link, and rows under 1 minute.
+
+**Tests:** a sheet with yes, yes, and not found on every row fails with 0 constructed answers
+right, and is flagged; a sheet with the right answers passes with no flags; "found" counts only
+with a link to the unit's item or a listed duplicate; a quote that is not on the saved page is
+flagged; the school shown on a swapped row is never named on the page, also in a menu; the 100
+pilot rows are never used; the same seed gives the same sheet and key.
+
 ### Shuo, week 9 (Dec 4 to 10, together with week 8)
 
 **Prolific pilot, and the quality estimate.** Draw a random sample of about 150 parent links
