@@ -396,8 +396,8 @@ The reason of each unit holds the tag "week 8 rules, 2026-12-11".
 - **K-12 schools.** Reason: they teach children. They are not part of the university's degree programs.
 - **Continuing education without a degree.** Reason: it offers courses but grants no degrees. A
   unit that grants degrees stays.
-- **Clinics.** Reason: a clinic gives a service or practical training. It is not a department
-  or a degree program.
+- **Clinics.** Reason: they give a service or practical training (law students may take them for course credit), but
+  they aren't departments or degree programs.
 
 The rules did not change on that date, only their status. The 12 final files of week 8 were
 written before. Their reasons still say "to confirm with Panos", which means the same rule.
