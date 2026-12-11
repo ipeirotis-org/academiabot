@@ -384,12 +384,23 @@ The reason of each unit holds the tag "week 8 rules, 2026-12-11".
 | Administrative divisions | type "other", and every word of "Division of ..." is administrative | rule 6 |
 | Endowed chairs and positions | any type | rule 7 |
 | Offices named department (Student Affairs; Public Safety) | any type | rule 6 |
-| K-12 schools | any type but department, program, and campus | **to confirm with Panos** |
-| Continuing education divisions | type "other", with no school, department, or program below it on Wikidata | **to confirm with Panos** |
-| Clinics (law clinics, legal services, health clinics), at every university; never a department or a degree program | any type but department and campus | **to confirm with Panos** |
+| K-12 schools | any type but department, program, and campus | **Decided, 2026-12-11** |
+| Continuing education divisions | type "other", with no school, department, or program below it on Wikidata | **Decided, 2026-12-11** |
+| Clinics (law clinics, legal services, health clinics), at every university; never a department or a degree program | any type but department and campus | **Decided, 2026-12-11** |
 | Archives and buildings | type "other", or a unit only Wikidata names | Anya |
 | Media and publishing; foundations, unions, associations | type "other" | Anya |
 | Units in `wikidata_discover/data/exclusions.csv` | only rows with the decision "approve" | Anya, one by one |
+
+**Decided, 2026-12-11.** These three kinds are out of scope:
+
+- **K-12 schools.** Reason: they teach children. They are not part of the university's degree programs.
+- **Continuing education without a degree.** Reason: it offers courses but grants no degrees. A
+  unit that grants degrees stays.
+- **Clinics.** Reason: a clinic gives a service or practical training. It is not a department
+  or a degree program.
+
+The rules did not change on that date, only their status. The 12 final files of week 8 were
+written before. Their reasons still say "to confirm with Panos", which means the same rule.
 
 - An academic division always stays: Caltech's six divisions, Chicago's divisions. A school of
   professional studies or an extension school that grants degrees stays.

@@ -987,6 +987,9 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
 - Known limitation: umich.edu (and, in part, other sites) answers 403 to our fetcher. In Michigan's week 8
   run all 191 failed pages were 403, so 289 of 346 nodes have no saved page. Shuo saw the same
   on 2026-11-24. The fetcher does not pose as a browser.
+- K-12 schools, continuing education without a degree, and clinics are out of scope: "Decided, 2026-12-11"
+  (`docs/MODELING_RULES.md` section 12). The 12 final files still say "to confirm with Panos" in
+  their reasons: same rule, older wording.
 - Week 8 final files (2026-12-11): the 12 run ids and bucket paths are in
   `results/week8/summary.csv`. They are replays with `--live-register` ($0.01 in all). A unit that
   absorbed copies retires their register entries BEFORE its children are matched

@@ -37,9 +37,10 @@ def test_units_that_go_out(name, p31, unit_type, wd_only, kind):
     assert kind in (out(name, p31, unit_type, wikidata_only=wd_only) or "")
 
 
-def test_k12_and_continuing_education_say_to_confirm_with_panos():
-    assert "to confirm with Panos" in out("Hunter College High School", ["high school"], "school")
-    assert "to confirm with Panos" in out("Division of Continuing Education", [], "other")
+def test_k12_and_continuing_education_say_decided():
+    for why in (out("Hunter College High School", ["high school"], "school"),
+                out("Division of Continuing Education", [], "other")):
+        assert "Decided, 2026-12-11" in why and "to confirm" not in why
     assert "Panos" not in out("Division of Enrollment Management", [], "other")
 
 
@@ -111,7 +112,7 @@ def test_a_continuing_education_unit_with_departments_or_programs_stays():
 ])
 def test_clinics_are_out(name, p31, unit_type, website):
     why = out(name, p31, unit_type, website=website)
-    assert why and "clinic" in why and "to confirm with Panos" in why
+    assert why and "clinic" in why and "Decided, 2026-12-11" in why and "to confirm" not in why
 
 
 @pytest.mark.parametrize("name,unit_type", [

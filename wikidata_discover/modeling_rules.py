@@ -166,7 +166,9 @@ CHAIR_P31_LABELS = {"chair", "lecturer", "adjunct professor in north america", "
 # ── Week 8 additions (2026-12-11, after the CUNY run) ────────────────────
 # Applied with Q6 extended, before level 2 (hierarchy_file.leave_out_more). W8_TAG marks them.
 W8_TAG = "week 8 rules, 2026-12-11"
-TO_CONFIRM = "to confirm with Panos"
+# K-12, continuing education, and clinics. Files written before say "to confirm with Panos":
+# the rule is the same, only the wording changed.
+W8_DECIDED = "Decided, 2026-12-11"
 _CHAIR_NAME = re.compile(r"\b(professorship|lectureship|lecturership|endowed chair|endowed directorship)\b|\bchair in\b")
 # A "Division of ..." is administrative only when EVERY word of its name is in this list and
 # it holds an administrative phrase. "Division of Engineering and Applied Science" has other
@@ -190,7 +192,7 @@ _ORG_P31 = {"trade union", "labor union", "local union", "learned society"}
 _BUILDING_NAME = re.compile(r"\b(heating plant|health clinic|playhouse|archives?|special collections)\b")
 
 
-# Clinics (Anya, 2026-12-11, to confirm with Panos): law clinics, legal services, and health
+# Clinics (Decided, 2026-12-11): law clinics, legal services, and health
 # clinics run as a service. The whole word "clinic": "Clinical Psychology" never matches.
 _CLINIC_NAME = re.compile(r"\bclinics?\b(?! (management|administration))|\blegal (services|aid)\b")
 _CLINIC_P31 = {"legal clinic", "clinic", "free clinic", "health clinic", "legal aid society"}
@@ -253,9 +255,9 @@ def week8_out(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str
         return f"out of scope: endowed chair or position, not a unit (rule 7; {W8_TAG})"
     degree = any(any(d in l for d in _DEGREE_P31) for l in labels)
     if (labels & _K12_P31 or _K12_NAME.search(n)) and unit_type not in ("department", "program", "campus") and not degree:
-        return f"out of scope: a school for children, K-12 ({W8_TAG}; {TO_CONFIRM})"
+        return f"out of scope: a school for children, K-12 ({W8_TAG}; {W8_DECIDED})"
     if is_clinic(name, p31_labels, unit_type, website):
-        return f"out of scope: clinic, not a degree program ({W8_TAG}; {TO_CONFIRM})"
+        return f"out of scope: clinic, not a degree program ({W8_TAG}; {W8_DECIDED})"
     if n == "department of student affairs" or (n.endswith("public safety department") and wikidata_only):
         return f"out of scope: office (rule 6; {W8_TAG})"
     if (other or (wikidata_only and unit_type not in ("department", "program"))) and _BUILDING_NAME.search(n):
@@ -263,7 +265,7 @@ def week8_out(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str
     if not other:
         return None
     if is_continuing_education(name) and not has_academic_children:
-        return f"out of scope: continuing education division that grants no degrees ({W8_TAG}; {TO_CONFIRM})"
+        return f"out of scope: continuing education division that grants no degrees ({W8_TAG}; {W8_DECIDED})"
     if is_admin_division(name):
         return f"out of scope: administrative division (rule 6; {W8_TAG})"
     if labels & _ORG_P31 or _ORG_NAME.search(n):
