@@ -987,6 +987,12 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
 - Known limitation: umich.edu (and, in part, other sites) answers 403 to our fetcher. In Michigan's week 8
   run all 191 failed pages were 403, so 289 of 346 nodes have no saved page. Shuo saw the same
   on 2026-11-24. The fetcher does not pose as a browser.
+- Week 8 final files (2026-12-11): the 12 run ids and bucket paths are in
+  `results/week8/summary.csv`. They are replays with `--live-register` ($0.01 in all). A unit that
+  absorbed copies retires their register entries BEFORE its children are matched
+  (`node_register.retire_copies`); before that fix, 43 Chicago units got new ids. The
+  Codespace's idle timeout stopped the replay twice: for a long run, stay active in the session and keep
+  the log under `results/runs/` (the scratchpad is wiped).
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
