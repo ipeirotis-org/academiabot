@@ -185,6 +185,15 @@ def assign_ids(register: dict, units: List[dict], run_id: str) -> Tuple[Dict[str
             if len(by_name) == 1 and unique_here:
                 take(u, by_name[0], "name under the same parent")
                 continue
+            # The run merged N copies of this unit into it (week 8, "absorbed"): its entries
+            # from before the merge are one unit. The oldest id survives, the others point to it.
+            exact = sorted(eid for eid in by_name if norm_name(entries[eid].get("name")) == norm_name(u.get("name")))
+            if u.get("absorbed") and unique_here and 1 < len(exact) <= u["absorbed"] + 1:
+                take(u, exact[0], "name under the same parent (copies merged)")
+                for old in exact[1:]:
+                    merged[old] = exact[0]
+                    flags.setdefault(u["key"], []).append(f"register: {old} merged into {exact[0]} (copies of one unit)")
+                continue
             with_url = [eid for eid in by_name if urls & _entry_urls(entries[eid], shared)]
             if len(with_url) == 1:
                 take(u, with_url[0], "name and URL under the same parent")

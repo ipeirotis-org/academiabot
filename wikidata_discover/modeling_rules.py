@@ -158,7 +158,100 @@ def facility_by_page(unit_type: str, urls: Iterable[Optional[str]]) -> bool:
 # A field of study named after an out-of-scope kind is not that kind ("Museum Studies" is a program).
 OUT_OF_SCOPE_FIELDS = ("museum studies", "library science", "library and information science",
                        "information and library science", "gallery studies")
-CHAIR_P31 = {"Q1363750"}  # chair (professorship)
+# Positions, not units (rule 7). Q1363750 is the named professorship. Q15026 is the chair one
+# sits on: Wikidata editors typed over 100 Stanford professorships with it by mistake.
+CHAIR_P31 = {"Q1363750", "Q15026", "Q1569495", "Q30587619", "Q723682", "Q4182948"}
+CHAIR_P31_LABELS = {"chair", "lecturer", "adjunct professor in north america", "dean", "head of department"}
+
+# ── Week 8 additions (2026-12-11, after the CUNY run) ────────────────────
+# Applied with Q6 extended, before level 2 (hierarchy_file.leave_out_more). W8_TAG marks them.
+W8_TAG = "week 8 rules, 2026-12-11"
+TO_CONFIRM = "to confirm with Panos"
+_CHAIR_NAME = re.compile(r"\b(professorship|lectureship|lecturership|endowed chair|endowed directorship)\b|\bchair in\b")
+# A "Division of ..." is administrative only when EVERY word of its name is in this list and
+# it holds an administrative phrase. "Division of Engineering and Applied Science" has other
+# words, so it can never match.
+_ADMIN_WORDS = set("""division office of for the and academic affairs administration administrative
+    finance financial business enrollment management advancement institutional communications
+    external relations student success development information technology services""".split())
+_ADMIN_PHRASE = re.compile(r"\b(academic affairs|administration|enrollment|advancement|external (affairs|relations)"
+                           r"|information technology|student (affairs|success|development|services)"
+                           r"|finance and business|business and finance)\b")
+_CONT_ED = re.compile(r"\bcontinuing education\b|^division of adult\b")
+_K12_NAME = re.compile(r"\b(high school|elementary school|campus schools|nursery school|high school district)$")
+_K12_P31 = {"high school", "elementary school", "primary school", "middle school", "secondary school",
+            "nursery school", "high school in the united states", "elementary school in the united states",
+            "school district"}
+_MEDIA_NAME = re.compile(r"\b(podcast|tv|radio|press|publishing|journal|law review|journalism review|newspaper|academic works)\b")
+_MEDIA_P31 = {"podcast show", "podcast", "publishing house", "publisher", "television station", "radio station",
+              "student newspaper", "newspaper", "magazine", "academic journal", "institutional repository"}
+_ORG_NAME = re.compile(r"\bfoundation$|^research foundation\b|^geology foundation\b|\bassociation\b|\bstaff congress\b")
+_ORG_P31 = {"trade union", "labor union", "local union", "learned society"}
+_BUILDING_NAME = re.compile(r"\b(heating plant|health clinic|playhouse|archives?|special collections)\b")
+
+
+def is_admin_division(name: str) -> bool:
+    """"Division of Enrollment Management": yes. "Division of Engineering and Applied
+    Science", "Biological Sciences Division", "Division of Administration of Justice": no. Pure."""
+    n = norm(name)
+    return bool(re.match(r"division (of|for) ", n)) and set(n.split()) <= _ADMIN_WORDS and bool(_ADMIN_PHRASE.search(n))
+
+
+def is_continuing_education(name: str) -> bool:
+    """A name of a continuing or adult education division. Pure."""
+    return bool(_CONT_ED.search(norm(name)))
+
+
+def strip_parent_name(label: str, parent_name: str) -> str:
+    """The label without its parent's name, for reading the type words: the "College" of
+    "Brooklyn College Heating Plant" is the parent's. Unchanged when nothing would be left, or
+    when "of" follows (a longer name: "Columbia College of Physicians"). Pure."""
+    p = re.sub(r"^the\s+", "", (parent_name or "").strip(), flags=re.I)
+    if not p:
+        return label
+    s = re.sub(r"(\bthe\s+)?\b" + re.escape(p) + r"\b(?!\s+of\b)", " ", label or "", flags=re.I)
+    s = re.sub(r"\s+", " ", s).strip(" ,.-")
+    return s or label
+
+
+def week8_out(name: str, p31_labels: Iterable[str] = (), unit_type: Optional[str] = None, p31_qids: Iterable[str] = (),
+              wikidata_only: bool = False, has_academic_children: bool = False) -> Optional[str]:
+    """The reason a unit is out by the week 8 additions, or None. Most kinds look only at a unit
+    typed "other", so a school, department, or program is never removed by a name word. Pure."""
+    n = norm(name)
+    labels = {(l or "").lower().strip() for l in p31_labels}
+    other = unit_type == "other"
+    tag = f"({W8_TAG})"
+    if set(p31_qids) & CHAIR_P31 or (_CHAIR_NAME.search(n) and not n.startswith(("department", "school", "program"))):
+        return f"out of scope: endowed chair or position, not a unit (rule 7; {W8_TAG})"
+    degree = any(any(d in l for d in _DEGREE_P31) for l in labels)
+    if (labels & _K12_P31 or _K12_NAME.search(n)) and unit_type not in ("department", "program", "campus") and not degree:
+        return f"out of scope: a school for children, K-12 ({W8_TAG}; {TO_CONFIRM})"
+    if n == "department of student affairs" or (n.endswith("public safety department") and wikidata_only):
+        return f"out of scope: office (rule 6; {W8_TAG})"
+    if (other or (wikidata_only and unit_type not in ("department", "program"))) and _BUILDING_NAME.search(n):
+        return f"out of scope: archive or building {tag}"
+    if not other:
+        return None
+    if is_continuing_education(name) and not has_academic_children:
+        return f"out of scope: continuing education division that grants no degrees ({W8_TAG}; {TO_CONFIRM})"
+    if is_admin_division(name):
+        return f"out of scope: administrative division (rule 6; {W8_TAG})"
+    if labels & _ORG_P31 or _ORG_NAME.search(n):
+        return f"out of scope: foundation, union, or association {tag}"
+    if labels & _MEDIA_P31 or _MEDIA_NAME.search(n):
+        return f"out of scope: media or publishing {tag}"
+    return None
+
+
+def excluded_by_list(rows: Iterable[dict], university_qid: str, parent_name: str, name: str) -> Optional[str]:
+    """The reason in the reviewed exclusion list (data/exclusions.csv). Only a row whose
+    decision is "approve" counts; blank and "strike" rows do nothing. Pure."""
+    for r in rows:
+        if (r.get("decision") or "").strip().lower() == "approve" and r.get("university_qid") == university_qid \
+                and norm(r.get("parent") or "") == norm(parent_name) and norm(r.get("name") or "") == norm(name):
+            return f"out of scope: exclusion list: {r.get('reason')} ({W8_TAG})"
+    return None
 
 # Words in a name that give the type (rule 9.5: the name and the page decide, not P31).
 NAME_TYPES = [

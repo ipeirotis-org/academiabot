@@ -373,3 +373,28 @@ Science" at NYU Abu Dhabi, and NYU's 13 study-away sites.
 when he confirms.
 
 Decided with Panos, 2026-12-08.
+
+## 12. Week 8 additions (Anya, 2026-12-11)
+
+The CUNY run showed units that no rule left out. These kinds are out with `--apply-rules`.
+The reason of each unit holds the tag "week 8 rules, 2026-12-11".
+
+| Kind | Applies to | Status |
+|---|---|---|
+| Administrative divisions | type "other", and every word of "Division of ..." is administrative | rule 6 |
+| Endowed chairs and positions | any type | rule 7 |
+| Offices named department (Student Affairs; Public Safety) | any type | rule 6 |
+| K-12 schools | any type but department, program, and campus | **to confirm with Panos** |
+| Continuing education divisions | type "other", with no school, department, or program below it on Wikidata | **to confirm with Panos** |
+| Archives and buildings | type "other", or a unit only Wikidata names | Anya |
+| Media and publishing; foundations, unions, associations | type "other" | Anya |
+| Units in `wikidata_discover/data/exclusions.csv` | only rows with the decision "approve" | Anya, one by one |
+
+- An academic division always stays: Caltech's six divisions, Chicago's divisions. A school of
+  professional studies or an extension school that grants degrees stays.
+- Rule 7 now also reads the Wikidata types chair (Q15026), lecturer, adjunct professor, dean,
+  and head of department. Q15026 is the piece of furniture. Editors used it by mistake for 109
+  units below Stanford.
+- The parent's name does not give a unit its type. "Brooklyn College Heating Plant" is not a college.
+- Two units with the same parent, name, and type, and a shared website or source page, are one
+  unit. They appear when one school has two names and each was looked up.

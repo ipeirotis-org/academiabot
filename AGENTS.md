@@ -973,6 +973,20 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   The cost cap is $400 since 2026-12-08 (`DEFAULT_CAP_USD`, and `CAP_USD` in the deploy script;
   Anya raised it from $250). It is a safety limit against runaway cost only, not a budget. Every
   progress line still logs the running total (`total_usd`; "cost so far" in `why`).
+- Week 8 additions (2026-12-11, branch `anya-week-8`; `docs/MODELING_RULES.md` section 12): with
+  `--apply-rules`, `modeling_rules.week8_out` and the reviewed `data/exclusions.csv` (only rows
+  with decision "approve") leave out more units, inside `hierarchy_file.leave_out_more`, so before
+  level 2. `merge_same_name` joins copies of one unit (a school listed under two names was looked
+  up twice, and only the schools were merged: 324 extra nodes in 6 of the 12 files). The register
+  records each copy's id as merged into the oldest id ("absorbed"). A plain `--replay` numbers
+  node ids from the old run's register copy, so its ids do not match the bucket register (35 of
+  42 units in Caltech's `discover-20261208T120653Z-e39249`). Use `--replay RUN_ID --live-register`
+  for a final file: it reads and writes today's register and `results/hierarchy`. Strict mode can
+  stop on `countries`, whose key is the whole list of QIDs. Preview before a replay:
+  `python -m wikidata_discover.scripts.week8_removal_preview FILES SNAPSHOTS`.
+- Known limitation: umich.edu (and, in part, other sites) answers 403 to our fetcher. In Michigan's week 8
+  run all 191 failed pages were 403, so 289 of 346 nodes have no saved page. Shuo saw the same
+  on 2026-11-24. The fetcher does not pose as a browser.
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
