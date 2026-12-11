@@ -22,6 +22,8 @@ def university(i, n_conf=10, n_unc=10, n_none=3, plant=True):
     nodes += [node(f"c{j}", f"Dept C{j}", f"Q{1000 * i + j}", "orphan") for j in range(n_conf)]
     nodes += [node(f"u{j}", f"Dept U{j}", None, "new", flags=["no country"], on_page="no",
                    cands=[f"Q{9000 * i + j}"] if plant else ()) for j in range(n_unc)]
+    nodes += [node(f"i{j}", f"Dept I{j}", f"Q{50000 + 1000 * i + j}", "orphan", flags=["no country"])
+              for j in range(min(2, n_unc))]                              # uncertain, with an item
     nodes += [node(f"n{j}", f"Dept N{j}") for j in range(n_none)]
     return {"university_qid": uq, "university_label": f"University {i}", "run_id": f"discover-{i}", "nodes": nodes}
 
@@ -272,3 +274,32 @@ def test_excerpts():
     for refused in ({"text": "Just a moment..."}, {"text": "403 Forbidden", "outcome": "http_error"}):
         assert ap.excerpt_for(refused, "Physics").startswith("[We have no copy")
     assert "does not show" in ap.excerpt_for({"text": "Nothing here."}, "Department of Art")
+
+
+def test_each_group_has_20_rows_with_an_item_and_weights_for_the_rest():
+    docs = [university(i) for i in range(12)]
+    s = ap.draw(rows_of(docs), 3)
+    for g in ("confident", "uncertain"):
+        items = [r for r in s if r["stratum"] == g and r["pipeline_qid"]]
+        assert len(items) == ap.ITEM_ROWS and sum(r["stratum"] == g for r in s) == 50
+    # the weights add up to the whole pool
+    assert sum(r["draw_weight"] for r in s) == pytest.approx(len(rows_of(docs)), abs=0.1)
+    fewer = [r for r in rows_of(docs) if not (r["stratum"] == "confident" and r["pipeline_qid"]
+                                              and r["university_qid"] != "Q100")]
+    assert any("confident rows with a Wikidata item" in p for p in ap.check(ap.draw(fewer, 3)))
+
+
+def test_a_revision_goes_to_its_own_folder_and_leaves_the_first_upload_alone(tmp_path):
+    for n, _ in ap.UPLOADS:
+        (tmp_path / n).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / n).write_text(n)
+    b = FakeBucket()
+    ap.upload(tmp_path, b)
+    first = dict(b.store)
+    done = ap.upload(tmp_path, b, "r2")
+    assert all("/annotation_pilot/v3/r2/" in u for u in done) and first.items() <= b.store.items()
+    with pytest.raises(SystemExit, match="Nothing was uploaded"):
+        ap.upload(tmp_path, b, "r2")
+    with pytest.raises(SystemExit, match="looks like r2"):
+        ap.upload(tmp_path, b, "../x")
+    assert any("revision r2" in c and "before anything was sent" in c for c in ap.CHANGES)

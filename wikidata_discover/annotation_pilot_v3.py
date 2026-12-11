@@ -1,8 +1,7 @@
 """Annotation pilot 3 (Anya, 2026-12-08; changed 2026-12-11): 100 units from the 12 week 8 files.
 
 Outside annotators answer it, to check the pipeline's answers. It does not test the annotators:
-every Wikidata item shown is the pipeline's own answer (no planted items, no quota of rows with
-an item). Question 1: is the unit part of its parent. Question 2, on rows with an item: is the
+every Wikidata item shown is the pipeline's own answer (no planted items). Question 1: is the unit part of its parent. Question 2, on rows with an item: is the
 item the same unit. Question 3, on rows without one: search Wikidata for it.
 
 Strata (50 and 50; pilot_meta.json has them as `definitions`; annotators never see them):
@@ -19,12 +18,14 @@ searched, and says there is none: question 3 checks it), or "undecided" (no item
 not say new: question 3 is asked, and never counts as a pipeline error).
 
 Draw (one random.Random(seed), in this order; the seed is in pilot_meta.json):
-1. Pools per stratum and university, sorted by node_id, each shuffled (universities in QID order).
-2. Confident: 50 rows split over the universities in proportion to their pool (D'Hondt), at
-   most CONF_CAP from one university. Uncertain: 50 rows in the same way, at most CAP minus
-   the confident rows from one university.
+1. Pools per stratum, university, and with or without a Wikidata item, sorted by node_id, each
+   shuffled (universities in QID order).
+2. Confident, then uncertain: ITEM_ROWS (20) rows with an item, then 30 without one, each split
+   over the universities in proportion to their pool (D'Hondt). At most CONF_CAP confident rows
+   and CAP rows in all from one university. Items are drawn more often than they occur, so a rate
+   for a whole group needs `draw_weight` (pool rows per drawn row of the same kind).
 3. All rows are shuffled and numbered P001 to P100.
-The program checks 50/50, the cap, and that each unit is there once, and stops when one fails.
+The program checks 50/50, at least 20 rows with an item in each group, the cap, and that each unit is there once, and stops when one fails.
 
 Inputs: hierarchy files (gs:// or local) and their saved pages (BigQuery evidence text_path),
 labels and descriptions by one read-only SPARQL query (saved). No AI call, no Wikidata write.
@@ -33,7 +34,9 @@ and stops before any upload when one file is already there, so nothing is overwr
 files for annotators are in v3/; the answer key and pilot_meta.json are in v3/internal/.
 
   python -m wikidata_discover.annotation_pilot_v3 --test FILE...      # any files, no upload
-  python -m wikidata_discover.annotation_pilot_v3 --seed N FILE... [--upload]   # 12 final files
+  python -m wikidata_discover.annotation_pilot_v3 --seed N FILE... [--upload --revision r2]   # 12 files
+
+Revision r2 (v3/r2/) is the one to send; the first upload, in v3/ itself, is replaced by it.
 """
 from __future__ import annotations
 
@@ -54,6 +57,7 @@ TEST_OUT = RESULTS / "annotation_pilot_v3_test"
 TEMPLATE = Path(__file__).resolve().parent / "data" / "annotation_instructions_v3.md"
 BUCKET_DIR = "annotation_pilot/v3"
 N_CONFIDENT, N_UNCERTAIN, CAP, CONF_CAP = 50, 50, 15, 8
+ITEM_ROWS = 20                       # rows with a Wikidata item, in each group
 MAX_WORDS = 100
 SKIP = "skip"
 Q1, Q1_QUOTE = "Question 1: is the unit part of it?", "Question 1: words from the page"
@@ -66,7 +70,7 @@ TO_FILL = [Q1, Q1_QUOTE, Q2, Q3, Q3_LINK, NOTES, MINUTES]
 INTERNAL_COLUMNS = ["item_id", "university_qid", "university_label", "node_id", "run_id", "node_version",
                     "unit_name", "stratum", "uncertain_reasons", "alignment", "flags", "name_on_page",
                     "page_outcome", "evidence_id", "pipeline_qid", "pipeline_answer", "questions",
-                    "counts_as_pipeline_error"]
+                    "counts_as_pipeline_error", "draw_weight"]
 
 
 # ── excerpt (from pilot v1, make_pilot.py) ───────────────────────────────
@@ -149,7 +153,10 @@ CHANGES = ["2026-12-11, after the first draw (seed 20261211) and before any uplo
            "2026-12-11, at the same time: in review_proposals, a shared location alone is 'weak', not 'strong'. "
            "The strata do not use the strength, so this does not change the draw.",
            "2026-12-11, before any upload: outside annotators check the pipeline's answers. No planted items, no "
-           "quota of rows with an item, and a question 3 (search Wikidata) on rows without an item."]
+           "quota of rows with an item, and a question 3 (search Wikidata) on rows without an item.",
+           "2026-12-11, revision r2, after the first upload to v3/ and before anything was sent to annotators: 20 "
+           "rows with a Wikidata item in each group (the first upload had 7 confident and 19 uncertain, too few to "
+           "check the matches). Same seed. Revision r2 is in v3/r2/ and replaces the files in v3/."]
 
 
 def counted_flags(n: dict) -> List[str]:
@@ -230,20 +237,31 @@ def allocate(avail: Dict[str, int], total: int, cap: Dict[str, int]) -> Dict[str
 
 
 def draw(rows: List[dict], seed: int, n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAIN, cap: int = CAP,
-         conf_cap: int = CONF_CAP) -> List[dict]:
+         conf_cap: int = CONF_CAP, n_item: int = ITEM_ROWS) -> List[dict]:
     """The sample, shuffled and numbered. Pure."""
     rng = random.Random(seed)
-    pools: Dict[Tuple[str, str], List[dict]] = {}
+    pools: Dict[Tuple[str, str, bool], List[dict]] = {}
     unis = sorted({r["university_qid"] for r in rows})
     for u in unis:
         for s in ("confident", "uncertain"):
-            p = sorted((r for r in rows if r["university_qid"] == u and r["stratum"] == s), key=lambda r: r["node_id"])
-            rng.shuffle(p)
-            pools[(u, s)] = p
-    conf_k = allocate({u: len(pools[(u, "confident")]) for u in unis}, n_conf, {u: conf_cap for u in unis})
-    unc_k = allocate({u: len(pools[(u, "uncertain")]) for u in unis}, n_unc, {u: cap - conf_k[u] for u in unis})
-    sample = [dict(r) for u in unis for r in
-              pools[(u, "confident")][:conf_k[u]] + pools[(u, "uncertain")][:unc_k[u]]]
+            for item in (True, False):
+                p = sorted((r for r in rows if r["university_qid"] == u and r["stratum"] == s
+                            and bool(r["pipeline_qid"]) == item), key=lambda r: r["node_id"])
+                rng.shuffle(p)
+                pools[(u, s, item)] = p
+    used = {u: 0 for u in unis}
+    sample: List[dict] = []
+    for s, n, most in (("confident", n_conf, conf_cap), ("uncertain", n_unc, cap)):
+        start, taken = dict(used), 0
+        for item, want in ((True, min(n_item, n)), (False, None)):
+            size = {u: len(pools[(u, s, item)]) for u in unis}
+            k = allocate(size, n - taken if want is None else want,
+                         {u: min(most - (used[u] - start[u]), cap - used[u]) for u in unis})
+            got = sum(k.values())
+            for u in unis:
+                used[u] += k[u]
+                sample += [{**r, "draw_weight": round(sum(size.values()) / got, 3)} for r in pools[(u, s, item)][:k[u]]]
+            taken += got
     rng.shuffle(sample)
     for i, r in enumerate(sample, 1):
         r["item_id"] = f"P{i:03d}"
@@ -257,12 +275,17 @@ def draw(rows: List[dict], seed: int, n_conf: int = N_CONFIDENT, n_unc: int = N_
     return sample
 
 
-def check(sample: List[dict], n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAIN, cap: int = CAP) -> List[str]:
+def check(sample: List[dict], n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAIN, cap: int = CAP,
+          n_item: int = ITEM_ROWS) -> List[str]:
     """Quota problems, or []. Pure."""
     p = []
     c = Counter(r["stratum"] for r in sample)
     if c["confident"] != n_conf or c["uncertain"] != n_unc:
         p.append(f"strata {dict(c)}, expected {n_conf} confident and {n_unc} uncertain")
+    for s in ("confident", "uncertain"):
+        items = sum(1 for r in sample if r["stratum"] == s and r["pipeline_qid"])
+        if items < n_item:
+            p.append(f"{items} {s} rows with a Wikidata item, expected at least {n_item}")
     per = Counter(r["university_qid"] for r in sample)
     if per and max(per.values()) > cap:
         p.append(f"a university has {max(per.values())} rows (cap {cap})")
@@ -430,17 +453,21 @@ UPLOADS = FOR_ANNOTATORS + [("internal/pilot_meta.json", "application/json"),
                             ("internal/answers_internal.csv", "text/csv")]
 
 
-def upload(out: Path, bucket) -> List[str]:
+def upload(out: Path, bucket, revision: str = "") -> List[str]:
     """Every file goes up with if_generation_match=0. First check that none is there: a
-    second run never overwrites the first, and never leaves half a set."""
-    there = [n for n, _ in UPLOADS if bucket.blob(f"{BUCKET_DIR}/{n}").exists()]
+    second run never overwrites the first, and never leaves half a set. A revision (r2)
+    goes to its own folder in v3/."""
+    if revision and not re.fullmatch(r"r\d+", revision):
+        raise SystemExit(f"a revision looks like r2, not {revision!r}. Nothing was uploaded.")
+    folder = f"{BUCKET_DIR}/{revision}" if revision else BUCKET_DIR
+    there = [n for n, _ in UPLOADS if bucket.blob(f"{folder}/{n}").exists()]
     if there:
-        raise SystemExit(f"gs://{bucket.name}/{BUCKET_DIR}/ already has {', '.join(there)}. Nothing was uploaded.")
+        raise SystemExit(f"gs://{bucket.name}/{folder}/ already has {', '.join(there)}. Nothing was uploaded.")
     done = []
     for name, ctype in UPLOADS:
-        bucket.blob(f"{BUCKET_DIR}/{name}").upload_from_filename(str(out / name), content_type=ctype, if_generation_match=0)
-        done.append(f"gs://{bucket.name}/{BUCKET_DIR}/{name}")
-    bucket.blob(f"{BUCKET_DIR}/internal/annotation_pilot_v3.py").upload_from_filename(
+        bucket.blob(f"{folder}/{name}").upload_from_filename(str(out / name), content_type=ctype, if_generation_match=0)
+        done.append(f"gs://{bucket.name}/{folder}/{name}")
+    bucket.blob(f"{folder}/internal/annotation_pilot_v3.py").upload_from_filename(
         __file__, content_type="text/x-python", if_generation_match=0)
     return done
 
@@ -458,7 +485,7 @@ def build(files: List[str], seed: int, out: Path, proposals_csv: Path, test: boo
         nc = min(N_CONFIDENT, sum(v for (u, s), v in avail.items() if s == "confident"))
         nu = min(N_UNCERTAIN, sum(v for (u, s), v in avail.items() if s == "uncertain"))
         sample = draw(rows, seed, nc, nu, cap=100, conf_cap=100)
-        problems = check(sample, nc, nu, cap=100)
+        problems = check(sample, nc, nu, cap=100, n_item=0)
     else:
         sample = draw(rows, seed)
         problems = check(sample)
@@ -481,7 +508,7 @@ def build(files: List[str], seed: int, out: Path, proposals_csv: Path, test: boo
             "pipeline_answer": dict(Counter(r["pipeline_answer"] for r in sample)),
             "pipeline_answer_by_stratum": {f"{s} {a}": n for (s, a), n in sorted(
                 Counter((r["stratum"], r["pipeline_answer"]) for r in sample).items())},
-            "problems": problems,
+            "rows_with_item_per_group": None if test else ITEM_ROWS, "problems": problems,
             "method": __doc__.split("Draw (")[1].split("Inputs:")[0].strip()}
     (out / "internal" / "pilot_meta.json").write_text(json.dumps(meta, indent=2))
     return meta
@@ -496,6 +523,7 @@ def main(argv=None) -> None:
     ap.add_argument("--out", default=None)
     ap.add_argument("--test", action="store_true", help="any number of universities, no cap, never uploads")
     ap.add_argument("--upload", action="store_true", help="copy to gs://academiabot/annotation_pilot/v3/")
+    ap.add_argument("--revision", default="", help="upload to v3/<revision>/, such as r2")
     a = ap.parse_args(argv)
     if a.test and a.upload:
         raise SystemExit("--test never uploads. Nothing was run.")
@@ -505,7 +533,7 @@ def main(argv=None) -> None:
                                                           "problems")}, indent=1))
     if a.upload:
         from google.cloud import storage
-        for u in upload(out, storage.Client(project=config.GCP_PROJECT).bucket("academiabot")):
+        for u in upload(out, storage.Client(project=config.GCP_PROJECT).bucket("academiabot"), a.revision):
             config.console.print(f"uploaded {u}")
     config.console.print(f"Wrote {out}. Nothing was written to Wikidata.")
 

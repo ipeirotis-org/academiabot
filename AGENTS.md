@@ -1000,6 +1000,10 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   `changes` in `internal/pilot_meta.json`). Drawn and uploaded 2026-12-11, seed 20261211, to
   `gs://academiabot/annotation_pilot/v3/` (never overwritten): confident 7 item, 43 new;
   uncertain 19 item, 27 new, 4 undecided. Local inputs and draws: `results/runs/review_20261211/`.
+  **Send revision r2 instead** (`--revision r2`, `v3/r2/`, 2026-12-11, before anything was sent): 20
+  rows with an item in each group, because 7 was too few. Same seed. Confident 20 item, 30 new;
+  uncertain 20 item, 27 new, 3 undecided. Rows with an item are oversampled, so use `draw_weight`
+  for a rate over a whole group. The files in `v3/` itself are superseded.
 - `docs/SCOPE_GAPS.md`: non-academic units in the 12 final files (2026-12-11), for a later
   decision. The files were not rerun.
 - Week 8 additions (2026-12-11, branch `anya-week-8`; `docs/MODELING_RULES.md` section 12): with
