@@ -171,14 +171,35 @@ def assign_ids(register: dict, units: List[dict], run_id: str) -> Tuple[Dict[str
     def run_name_count(parent: Optional[str], name: str) -> int:
         return sum(1 for v in units if not v.get("is_root") and primary_parent(v) == parent and name in _unit_names(v))
 
+    def final_id(eid: str) -> str:
+        while eid in merged:
+            eid = merged[eid]
+        return eid
+
+    def retire_copies(u: dict) -> None:
+        """A unit found by its QID that absorbed copies in this run: the copies' entries now
+        point to it. Without this, children of a copied school lose their ids (Chicago, 2026-12-11)."""
+        parent = primary_parent(u)
+        for name in sorted({norm_name(x) for x in [u.get("name"), *(u.get("absorbed_names") or [])]}):
+            if run_name_count(parent, name) > 1:          # another unit of the run has that name
+                continue
+            for eid in sorted(entries):
+                if (free(eid, u) and norm_name(entries[eid].get("name")) == name
+                        and parent in [final_id(x) for x in entries[eid].get("parents") or []]):
+                    merged[eid] = ids[u["key"]]
+                    flags.setdefault(u["key"], []).append(
+                        f"register: {eid} merged into {ids[u['key']]} (copies of one unit)")
+
     # Pass 2: every other unit, parents first.
     for u in units:
+        if u["key"] in ids and u.get("absorbed_names"):
+            retire_copies(u)
         if u["key"] in ids or any(f.startswith("register: several entries have QID") for f in flags.get(u["key"], [])):
             continue
         parent, names, urls = primary_parent(u), _unit_names(u), _unit_urls(u, shared)
         # A parent id that was merged in this pass counts as the surviving id.
         under = [eid for eid in entries if free(eid, u)
-                 and parent in [merged.get(x, x) for x in entries[eid].get("parents") or []]]
+                 and parent in [final_id(x) for x in entries[eid].get("parents") or []]]
 
         # Rule 2: same name or alias under the same parent.
         by_name = [eid for eid in under if names & set(entries[eid].get("names") or [])]

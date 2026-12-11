@@ -358,8 +358,8 @@ def one_unit(a: dict, b: dict, university: str = "") -> Optional[str]:
       A name with nothing of its own ("Graduate Program") also needs a shared page.
     - Same words in another order ("Social Sciences Division", "Division of the Social
       Sciences"): also needs a shared page, one QID, or at least 5 words.
-    - Different types: only with the same website, or when one is only a Wikidata item with
-      the same name. A department and the degree program of the same field stay two units."""
+    - Different types: only with the same website, or with the exact same name when one is
+      only a Wikidata item, one has the type "other", or both have the same page. A department and the degree program of the same field stay two units."""
     ca, cb = (core_name(x["name"], x["unit_type"], university) for x in (a, b))
     same_qid = bool(a.get("qid")) and a.get("qid") == b.get("qid")
     page = evidence_agrees(a, b)
@@ -371,6 +371,11 @@ def one_unit(a: dict, b: dict, university: str = "") -> Optional[str]:
         if norm(strip_university(a["name"], university)) == norm(strip_university(b["name"], university)) \
                 and "snapshot" in (a.get("origin"), b.get("origin")):
             return "same name, one only on Wikidata"
+        # "other" means the type is not known, so it does not make two units; nor do two
+        # types given to one exact name on one page.
+        exact = norm(strip_university(a["name"], university)) == norm(strip_university(b["name"], university))
+        if exact and " ".join(ca) not in _GENERIC_CORE and (page or "other" in (a["unit_type"], b["unit_type"])):
+            return page or "same name, one of unknown type"
         return None
     if " ".join(ca) in _GENERIC_CORE:
         return page

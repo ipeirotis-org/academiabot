@@ -318,3 +318,39 @@ def test_live_register_needs_replay(monkeypatch):
     with pytest.raises(SystemExit) as e:
         cli.run_cli()
     assert "--live-register needs --replay" in str(e.value)
+
+
+@pytest.mark.parametrize("qid_entry", ["a", "b", "w"])
+def test_children_keep_their_ids_when_merged_schools_are_found_by_qid(qid_entry):
+    # Chicago, 2026-12-11: three entries for one division, one with the QID. The survivor took the
+    # QID, the other two entries were not retired, and 43 children got new ids.
+    names = {"a": "Biological Sciences Division", "b": "Division of the Biological Sciences", "w": "Biosciences"}
+    units = [unit(k, n, "root", qid="Q113172796" if k == qid_entry else None) for k, n in names.items()]
+    units += [unit("k1", "Department of Medicine", "a"), unit("k2", "Department of Medicine", "b")]
+    ids, _, reg = first_run(units)
+    others = [n for k, n in names.items() if k != "a"]
+    after = [{**unit("a", names["a"], "root", qid="Q113172796", aliases=others), "absorbed_names": others},
+             {**unit("k1", "Department of Medicine", "a"), "absorbed_names": ["Department of Medicine"]}]
+    ids2, _, reg2 = nr.assign_ids(reg, after, "r2")
+    assert ids2["a"] == ids[qid_entry] and ids2["k1"] == ids["k1"]
+    assert reg2["merged"][ids["k2"]] == ids["k1"]
+    ids3, _, reg3 = nr.assign_ids(reg2, after, "r3")          # and a third run changes nothing
+    assert ids3 == ids2 and reg3["merged"] == reg2["merged"]
+
+
+def test_ids_given_by_the_faulty_run_fold_back_into_the_oldest():
+    units = [unit("a", "Social Sciences Division", "root"), unit("k1", "Committee on Education", "a"),
+             unit("k2", "Committee on Education", "a"), unit("k3", "Committee on Education", "a")]
+    ids, _, reg = first_run(units)
+    after = [units[0], {**unit("k1", "Committee on Education", "a"), "absorbed_names": ["Committee on Education"]}]
+    ids2, _, reg2 = nr.assign_ids(reg, after, "r2")
+    assert ids2["k1"] == min(ids["k1"], ids["k2"], ids["k3"]) and len(reg2["merged"]) == 2
+
+
+def test_one_name_with_an_unknown_type_is_one_unit_but_a_department_and_a_program_are_two():
+    kept, _ = hf.merge_same_name([node("a", "Committee on Education", ["s"], t="program"), node("b", "Committee on Education", ["s"], t="other")])
+    assert len(kept) == 1 and kept[0]["unit_type"] == "program"
+    kept, _ = hf.merge_same_name([node("a", "History", ["s"], source="https://x.edu/l", t="program"), node("b", "History", ["s"], source="https://x.edu/l")])
+    assert len(kept) == 1
+    kept, _ = hf.merge_same_name([node("a", "Department of History", ["s"]), node("b", "History", ["s"], t="program")])
+    assert len(kept) == 2
