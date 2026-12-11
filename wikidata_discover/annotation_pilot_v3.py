@@ -1,47 +1,38 @@
-"""Annotation pilot 3 (Anya, 2026-12-08): 100 units from the week 8 hierarchy files.
+"""Annotation pilot 3 (Anya, 2026-12-08; changed 2026-12-11): 100 units from the 12 week 8 files.
 
-Same sheet and the same two questions as pilot v2 (question 1: the excerpt and the source page;
-question 2: the Wikidata item), with the v2b instructions (check both the excerpt and the page).
-Not yet drawn for real: build and test with --test on Caltech and MIT, and draw the real sample
-only after all 12 final files exist.
+Outside annotators answer it, to check the pipeline's answers. It does not test the annotators:
+every Wikidata item shown is the pipeline's own answer (no planted items, no quota of rows with
+an item). Question 1: is the unit part of its parent. Question 2, on rows with an item: is the
+item the same unit. Question 3, on rows without one: search Wikidata for it.
 
-Strata (50 and 50; Anya's decision of 2026-12-08, also in pilot_meta.json as `definitions`):
+Strata (50 and 50; pilot_meta.json has them as `definitions`; annotators never see them):
 - confident: alignment linked, orphan, or new; the saved page names the unit; and no flags
   other than the three that do not count: "register: ... merged into ..." (bookkeeping about node
-  ids; added 2026-12-11, after the first draw and before the upload); "wrong P31 ... faculty" on a school or
-  college (the week 7 spot check showed that it fits), and a Q4 "propose P749" flag that has a
-  saved page as evidence. A Q4 "check" flag still counts.
+  ids; added 2026-12-11, after the first draw and before the upload); "wrong P31 ... faculty" on a
+  school or college (it fits); and a Q4 "propose P749" with a saved page. A Q4 "check" counts.
 - uncertain: any other flag, or the saved page does not name the unit (or there is none),
   alignment pending or uncertain, a Q4 "check", or a duplicate or wrong-type proposal
   (results/review/proposals.csv). Each row records its reasons.
-- none: every other unit (not drawn).
 
-Question 2 shows the pipeline's own item (the node's QID) or, on some uncertain rows, an item
-planted to test question 2: a duplicate's other item, a QID removed under Q1, or a candidate
-that alignment did not choose. answers_internal.csv says for every row which it is
-(`shown_item_origin` pipeline, planted, or none; `planted_kind`), and planted rows have
-`counts_as_pipeline_error` = never: a "no" there is the expected answer, not a pipeline error.
+answers_internal.csv also says what the pipeline answered (`pipeline_answer`): "item", "new" (it
+searched, and says there is none: question 3 checks it), or "undecided" (no item, but it did
+not say new: question 3 is asked, and never counts as a pipeline error).
 
 Draw (one random.Random(seed), in this order; the seed is in pilot_meta.json):
 1. Pools per stratum and university, sorted by node_id, each shuffled (universities in QID order).
 2. Confident: 50 rows split over the universities in proportion to their pool (D'Hondt), at
-   most CONF_CAP from one university. Uncertain: first PLANT_MIN rows from units that have an
-   item to plant, then the rest, at most CAP minus the confident rows from one university.
-   Then, within each university's confident rows, first just enough rows with a QID to reach
-   MIN_WITH_ITEM rows with an item in all (new units have none), then the rest from the whole
-   confident pool. `confident_draw` in answers_internal.csv says which, for weighting.
-3. Planted rows take a kind in turn (duplicate, Q1, unchosen candidate), the first one available.
-4. All rows are shuffled and numbered P001 to P100. The stratum is only in answers_internal.csv.
-The program checks the quotas (50/50, cap, at least 60 rows with an item, at least 15 planted)
-and stops when one fails; with --test it only warns.
+   most CONF_CAP from one university. Uncertain: 50 rows in the same way, at most CAP minus
+   the confident rows from one university.
+3. All rows are shuffled and numbered P001 to P100.
+The program checks 50/50, the cap, and that each unit is there once, and stops when one fails.
 
 Inputs: hierarchy files (gs:// or local) and their saved pages (BigQuery evidence text_path),
 labels and descriptions by one read-only SPARQL query (saved). No AI call, no Wikidata write.
 --upload copies the files to gs://academiabot/annotation_pilot/v3/ with if_generation_match=0
-and stops before any upload when one file is already there, so nothing is overwritten.
-answers_internal.csv goes to v3/internal/, apart from the files for annotators.
+and stops before any upload when one file is already there, so nothing is overwritten. Only the
+files for annotators are in v3/; the answer key and pilot_meta.json are in v3/internal/.
 
-  python -m wikidata_discover.annotation_pilot_v3 --test FILE...      # Caltech and MIT, no upload
+  python -m wikidata_discover.annotation_pilot_v3 --test FILE...      # any files, no upload
   python -m wikidata_discover.annotation_pilot_v3 --seed N FILE... [--upload]   # 12 final files
 """
 from __future__ import annotations
@@ -51,7 +42,6 @@ import csv
 import json
 import random
 import re
-import shutil
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -61,25 +51,22 @@ from wikidata_discover.review_proposals import load_json, read_csv
 RESULTS = Path(__file__).resolve().parent / "results"
 OUT = RESULTS / "annotation_pilot_v3"
 TEST_OUT = RESULTS / "annotation_pilot_v3_test"
-TEMPLATE = Path(__file__).resolve().parent / "data" / "annotation_instructions_v2b.md"
+TEMPLATE = Path(__file__).resolve().parent / "data" / "annotation_instructions_v3.md"
 BUCKET_DIR = "annotation_pilot/v3"
 N_CONFIDENT, N_UNCERTAIN, CAP, CONF_CAP = 50, 50, 15, 8
-MIN_WITH_ITEM, PLANT_MIN = 60, 15
 MAX_WORDS = 100
-PLANT_KINDS = ("duplicate_other_item", "q1_removed_qid", "unchosen_candidate")
-SHEET_COLUMNS = ["item_id", "unit_name", "proposed_parent", "source_url", "excerpt",
-                 "Q1_parent_answer (yes/no/unclear)", "Q1_supporting_quote", "proposed_wikidata_qid",
-                 "wikidata_label", "wikidata_description", "wikidata_link",
-                 "Q2_wikidata_answer (yes/no/unclear/no item proposed)", "notes", "time_spent_minutes"]
+SKIP = "skip"
+Q1, Q1_QUOTE = "Question 1: is the unit part of it?", "Question 1: words from the page"
+Q2, Q3 = "Question 2: is the Wikidata item the same unit?", "Question 3: did you find it on Wikidata?"
+Q3_LINK, NOTES, MINUTES = "Question 3: link", "Notes", "Minutes"
+SHEET_COLUMNS = ["Row", "University", "Unit", "Part of", "Web page", "Text from the page", Q1, Q1_QUOTE,
+                 "Wikidata name", "Wikidata description", "Wikidata link", Q2, Q3, Q3_LINK, NOTES, MINUTES]
+CHOICES = {Q1: ["yes", "no", "unclear"], Q2: ["yes", "no", "unclear"], Q3: ["found", "not found", "unclear"]}
+TO_FILL = [Q1, Q1_QUOTE, Q2, Q3, Q3_LINK, NOTES, MINUTES]
 INTERNAL_COLUMNS = ["item_id", "university_qid", "university_label", "node_id", "run_id", "node_version",
                     "unit_name", "stratum", "uncertain_reasons", "alignment", "flags", "name_on_page",
-                    "page_outcome", "evidence_id", "pipeline_qid", "shown_qid", "shown_item_origin",
-                    "planted_kind", "counts_as_pipeline_error", "expected_Q2", "confident_draw"]
-OLD_TITLE = "# Instructions: checking university units (pilot, 20 items)"
-NEW_TITLE = "# Instructions: checking university units (pilot 3, 100 items)"
-OLD_INTRO = ("center, or a campus. Most rows are units of New York University (NYU); 8 rows are units of\n"
-             "8 other U.S. universities.")
-NEW_INTRO = "center, or a campus. The rows are units of 12 U.S. universities."
+                    "page_outcome", "evidence_id", "pipeline_qid", "pipeline_answer", "questions",
+                    "counts_as_pipeline_error"]
 
 
 # ── excerpt (from pilot v1, make_pilot.py) ───────────────────────────────
@@ -114,18 +101,21 @@ def excerpt(text: str, name: str, max_words: int = MAX_WORDS) -> Optional[str]:
     return " / ".join(parts)
 
 
-def excerpt_for(page: Optional[dict], name: str) -> str:
-    """The excerpt cell, as in pilot v2. page: {text, outcome, name_check} or None. Pure."""
-    if not page or not page.get("text"):
-        if page and (page.get("name_check") or "").startswith("skipped"):
-            return f"[The page is not an HTML page ({page['name_check']}). Open the source URL to read it.]"
-        return "[No saved copy of this page. Open the source URL to read it.]"
+def excerpt_for(page: Optional[dict], name: str, url: str = "x") -> str:
+    """The "Text from the page" cell. page: {text, outcome, name_check} or None. Pure."""
+    if not url:
+        return "[There is no web page for this row.]"
+    # A page that refused us is saved with its error text ("Just a moment..."): not a copy.
+    if not page or not page.get("text") or page.get("outcome") not in (None, "", "ok") \
+            or page["text"].strip().lower().startswith("just a moment"):
+        return "[We have no copy of this page. Please open the web page.]"
     ex = excerpt(page["text"], name)
     core = re.sub(r"^(department|school|division|program|college) (of|in) ", "", name, flags=re.I)
     if ex is None and core != name:
         ex = excerpt(page["text"], core)
     if ex is None:
-        ex = "[No sentence on this page names the unit. Start of the page:] " + " ".join(words(page["text"])[:MAX_WORDS])
+        ex = "[Our copy of the page does not show the unit's name. The page starts:] " + \
+            " ".join(words(page["text"])[:MAX_WORDS])
     return ex
 
 
@@ -140,26 +130,6 @@ def name_on_page(n: dict) -> str:
     return "yes" if "yes" in vals else (sorted(vals)[0] if vals else "no saved page")
 
 
-def plant_options(n: dict, dup_partners: Dict[str, List[str]]) -> Dict[str, str]:
-    """{kind: QID} of items that could be planted for question 2 on this unit. Pure."""
-    out: Dict[str, str] = {}
-    q = n.get("qid")
-    others = [d for d in (n.get("wikidata_duplicates") or []) + dup_partners.get(q or "", []) if d and d != q]
-    if others:
-        out["duplicate_other_item"] = sorted(set(others))[0]
-    for f in n.get("flags") or []:
-        m = re.search(r"same QID (Q\d+) .*QID removed", f)
-        if m:
-            out["q1_removed_qid"] = m.group(1)
-            break
-    for c in n.get("alignment_candidates") or []:
-        if not c.get("chosen") and c.get("qid") and c["qid"] != q and c["qid"] not in out.values() \
-                and "merge check" not in (c.get("found_by") or []):
-            out["unchosen_candidate"] = c["qid"]
-            break
-    return out
-
-
 # Flags that do not make a unit uncertain (Anya, 2026-12-08).
 _FACULTY_FIT = re.compile(r"^wrong P31 reported: the name says school, P31 says faculty \(")
 _REGISTER_MERGE = re.compile(r"^register: n\d+ merged into n\d+ \(")
@@ -172,14 +142,14 @@ DEFINITIONS = {
                       "register: ... merged into ... (bookkeeping about node ids, not about the unit)"],
     "uncertain": "any other flag (a Q4 'check' counts), or the saved page does not name the unit or there is "
                  "none, or alignment pending or uncertain, or a duplicate or wrong-type proposal",
-    "min_rows_with_item": "at least 60 rows show a Wikidata item; confident rows with a QID are drawn "
-                          "first, just enough to reach it (confident_draw 'with item (minimum)')",
     "decided": "Anya, 2026-12-08; the register note on 2026-12-11",
 }
 CHANGES = ["2026-12-11, after the first draw (seed 20261211) and before any upload: the 'register: ... merged "
            "into ...' note no longer makes a unit uncertain. The same seed drew the sample again.",
            "2026-12-11, at the same time: in review_proposals, a shared location alone is 'weak', not 'strong'. "
-           "The strata do not use the strength, so this does not change the draw."]
+           "The strata do not use the strength, so this does not change the draw.",
+           "2026-12-11, before any upload: outside annotators check the pipeline's answers. No planted items, no "
+           "quota of rows with an item, and a question 3 (search Wikidata) on rows without an item."]
 
 
 def counted_flags(n: dict) -> List[str]:
@@ -210,13 +180,11 @@ def uncertain_reasons(n: dict, proposal_nodes: Dict[str, List[str]], proposal_qi
 
 
 def pool(doc: dict, proposals: List[dict]) -> List[dict]:
-    """Every node of one hierarchy file as a candidate row, with its stratum (confident,
-    uncertain, or none) and what could be planted. Pure."""
+    """Every node of one hierarchy file as a candidate row, with its stratum. Pure."""
     uq, ul = doc["university_qid"], doc.get("university_label") or ""
     by_id = {n["node_id"]: n for n in doc.get("nodes") or []}
     p_nodes: Dict[str, List[str]] = defaultdict(list)
     p_qids: Dict[str, List[str]] = defaultdict(list)
-    partners: Dict[str, List[str]] = defaultdict(list)
     for p in proposals:
         if p.get("university_qid") != uq:
             continue
@@ -225,9 +193,6 @@ def pool(doc: dict, proposals: List[dict]) -> List[dict]:
         for q in (p.get("qid"), p.get("other_qid")):
             if q:
                 p_qids[q].append(p["kind"])
-        if p["kind"] == "duplicate" and p.get("qid") and p.get("other_qid"):
-            partners[p["qid"]].append(p["other_qid"])
-            partners[p["other_qid"]].append(p["qid"])
     rows = []
     for n in doc.get("nodes") or []:
         if n["node_id"] == "root" or n.get("unit_type") == "university":
@@ -245,8 +210,7 @@ def pool(doc: dict, proposals: List[dict]) -> List[dict]:
                      "source_url": ev.get("url") or n.get("source_url") or "", "evidence_id": ev.get("evidence_id") or "",
                      "page_outcome": ev.get("outcome") or "", "name_on_page": name_on_page(n),
                      "alignment": n.get("alignment") or "", "flags": " | ".join(n.get("flags") or []),
-                     "pipeline_qid": n.get("qid") or "", "stratum": stratum, "uncertain_reasons": "; ".join(why),
-                     "plant_options": plant_options(n, partners)})
+                     "pipeline_qid": n.get("qid") or "", "stratum": stratum, "uncertain_reasons": "; ".join(why)})
     return rows
 
 
@@ -266,8 +230,8 @@ def allocate(avail: Dict[str, int], total: int, cap: Dict[str, int]) -> Dict[str
 
 
 def draw(rows: List[dict], seed: int, n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAIN, cap: int = CAP,
-         conf_cap: int = CONF_CAP, plant_min: int = PLANT_MIN, min_item: int = MIN_WITH_ITEM) -> List[dict]:
-    """The sample, shuffled and numbered, with the item shown for question 2. Pure."""
+         conf_cap: int = CONF_CAP) -> List[dict]:
+    """The sample, shuffled and numbered. Pure."""
     rng = random.Random(seed)
     pools: Dict[Tuple[str, str], List[dict]] = {}
     unis = sorted({r["university_qid"] for r in rows})
@@ -277,52 +241,23 @@ def draw(rows: List[dict], seed: int, n_conf: int = N_CONFIDENT, n_unc: int = N_
             rng.shuffle(p)
             pools[(u, s)] = p
     conf_k = allocate({u: len(pools[(u, "confident")]) for u in unis}, n_conf, {u: conf_cap for u in unis})
-    # Uncertain: planted rows first, then the rest.
-    unc_cap = {u: cap - conf_k[u] for u in unis}
-    plantable = {u: [r for r in pools[(u, "uncertain")] if r["plant_options"]] for u in unis}
-    plant_k = allocate({u: len(plantable[u]) for u in unis}, plant_min, unc_cap)
-    taken = {id(r) for u in unis for r in plantable[u][:plant_k[u]]}
-    planted = [dict(r) for u in unis for r in plantable[u][:plant_k[u]]]
-    rest = {u: [r for r in pools[(u, "uncertain")] if id(r) not in taken] for u in unis}
-    rest_k = allocate({u: len(rest[u]) for u in unis}, n_unc - len(planted),
-                      {u: unc_cap[u] - plant_k[u] for u in unis})
-    others = [dict(r) for u in unis for r in rest[u][:rest_k[u]]]
-    # Confident: enough rows with an item to reach min_item rows with an item in all (a
-    # sub-stratum, recorded on each row), then the rest from the whole confident pool.
-    unc_items = len(planted) + sum(1 for r in others if r["pipeline_qid"])
-    need = max(0, min_item - unc_items)
-    with_item = {u: [r for r in pools[(u, "confident")] if r["pipeline_qid"]] for u in unis}
-    item_k = allocate({u: len(with_item[u]) for u in unis}, need, conf_k)
-    chosen = []
-    for u in unis:
-        first = with_item[u][:item_k[u]]
-        ids = {id(r) for r in first}
-        fill = [r for r in pools[(u, "confident")] if id(r) not in ids][:conf_k[u] - len(first)]
-        chosen += [dict(r, confident_draw="with item (minimum)") for r in first]
-        chosen += [dict(r, confident_draw="whole pool") for r in fill]
-    for i, r in enumerate(planted):
-        order = PLANT_KINDS[i % 3:] + PLANT_KINDS[:i % 3]
-        kind = next(k for k in order if k in r["plant_options"])
-        r.update(shown_qid=r["plant_options"][kind], shown_item_origin="planted", planted_kind=kind)
-    for r in chosen + others:
-        q = r["pipeline_qid"]
-        r.update(shown_qid=q, shown_item_origin="pipeline" if q else "none", planted_kind="")
-    for r in planted + others:
-        r["confident_draw"] = ""
-    sample = chosen + planted + others
+    unc_k = allocate({u: len(pools[(u, "uncertain")]) for u in unis}, n_unc, {u: cap - conf_k[u] for u in unis})
+    sample = [dict(r) for u in unis for r in
+              pools[(u, "confident")][:conf_k[u]] + pools[(u, "uncertain")][:unc_k[u]]]
     rng.shuffle(sample)
     for i, r in enumerate(sample, 1):
         r["item_id"] = f"P{i:03d}"
-        planted_row = r["shown_item_origin"] == "planted"
-        r["counts_as_pipeline_error"] = "never (planted)" if planted_row else (
-            "yes if Q2 is no" if r["shown_qid"] else "not applicable (no item)")
-        # A planted item is likely wrong, not surely: an unchosen candidate can be the unit.
-        r["expected_Q2"] = "likely no (planted)" if planted_row else ("" if r["shown_qid"] else "no item proposed")
+        if r["pipeline_qid"]:
+            r.update(pipeline_answer="item", questions="1 and 2", counts_as_pipeline_error="yes if question 2 is no")
+        elif r["alignment"] == "new":
+            r.update(pipeline_answer="new", questions="1 and 3", counts_as_pipeline_error="yes if question 3 is found")
+        else:
+            r.update(pipeline_answer="undecided", questions="1 and 3",
+                     counts_as_pipeline_error="never for question 3 (the pipeline did not decide)")
     return sample
 
 
-def check(sample: List[dict], n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAIN, cap: int = CAP,
-          min_item: int = MIN_WITH_ITEM, plant_min: int = PLANT_MIN) -> List[str]:
+def check(sample: List[dict], n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAIN, cap: int = CAP) -> List[str]:
     """Quota problems, or []. Pure."""
     p = []
     c = Counter(r["stratum"] for r in sample)
@@ -331,34 +266,109 @@ def check(sample: List[dict], n_conf: int = N_CONFIDENT, n_unc: int = N_UNCERTAI
     per = Counter(r["university_qid"] for r in sample)
     if per and max(per.values()) > cap:
         p.append(f"a university has {max(per.values())} rows (cap {cap})")
-    if sum(1 for r in sample if r["shown_qid"]) < min_item:
-        p.append(f"{sum(1 for r in sample if r['shown_qid'])} rows with an item (at least {min_item})")
-    if sum(1 for r in sample if r["shown_item_origin"] == "planted") < plant_min:
-        p.append(f"{sum(1 for r in sample if r['shown_item_origin'] == 'planted')} planted rows (at least {plant_min})")
     if len({r['node_id'] + r['university_qid'] for r in sample}) != len(sample):
         p.append("a unit is in the sample twice")
     return p
+
+
+def safe_cell(s: str) -> str:
+    """Text from the web that a spreadsheet must not run as a formula or refuse. Pure."""
+    s = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", s or "")
+    return " " + s if s.startswith(("=", "+", "-", "@", "\t", "\r")) else s
 
 
 def sheets(sample: List[dict], pages: Dict[str, dict], wd: Dict[str, Tuple[str, str]]) -> Tuple[List[dict], List[dict]]:
     """(annotation sheet rows, answers_internal rows). The sheet has no stratum. Pure."""
     sheet, internal = [], []
     for r in sorted(sample, key=lambda r: r["item_id"]):
-        q = r["shown_qid"]
+        q = r["pipeline_qid"]
         label, desc = wd.get(q, ("", "")) if q else ("", "")
-        sheet.append({"item_id": r["item_id"], "unit_name": r["unit_name"], "proposed_parent": r["proposed_parent"],
-                      "source_url": r["source_url"], "excerpt": excerpt_for(pages.get(r["evidence_id"]), r["unit_name"]),
-                      "proposed_wikidata_qid": q, "wikidata_label": label, "wikidata_description": desc,
-                      "wikidata_link": f"https://www.wikidata.org/wiki/{q}" if q else "",
-                      **{c: "" for c in SHEET_COLUMNS if c.startswith(("Q1_", "Q2_")) or c in ("notes", "time_spent_minutes")}})
+        row = {"Row": r["item_id"], "University": r["university_label"], "Unit": r["unit_name"],
+               "Part of": r["proposed_parent"], "Web page": r["source_url"],
+               "Text from the page": excerpt_for(pages.get(r["evidence_id"]), r["unit_name"], r["source_url"]),
+               "Wikidata name": (label or "[no English name on Wikidata]") if q else "",
+               "Wikidata description": (desc or "[no description on Wikidata]") if q else "",
+               "Wikidata link": f"https://www.wikidata.org/wiki/{q}" if q else "",
+               **{c: "" for c in TO_FILL}}
+        for c in ([Q3, Q3_LINK] if q else [Q2]):
+            row[c] = SKIP
+        sheet.append({c: safe_cell(v) for c, v in row.items()})
         internal.append({c: r.get(c, "") for c in INTERNAL_COLUMNS})
     return sheet, internal
 
 
-def instructions(template: str) -> str:
-    if OLD_TITLE not in template or OLD_INTRO not in template:
-        raise SystemExit("the v2b instructions changed: the title or the intro sentence was not found")
-    return template.replace(OLD_TITLE, NEW_TITLE).replace(OLD_INTRO, NEW_INTRO)
+# ── the Excel file ──────────────────────────────────────────────────────
+
+WIDTHS = {"Row": 7, "University": 20, "Unit": 30, "Part of": 26, "Web page": 30, "Text from the page": 60, Q1: 17,
+          Q1_QUOTE: 34, "Wikidata name": 26, "Wikidata description": 24, "Wikidata link": 24, Q2: 18, Q3: 18,
+          Q3_LINK: 26, NOTES: 28, MINUTES: 10}
+
+
+def write_xlsx(path: Path, sheet: List[dict], text: str) -> None:
+    """Two tabs: Instructions, and Sheet with a dropdown in every answer cell."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
+    wb = Workbook()
+    ins = wb.active
+    ins.title = "Instructions"
+    ws = wb.create_sheet("Sheet")
+    ins.column_dimensions["A"].width = 110
+    for n, line in enumerate(instruction_lines(text), 1):
+        c = ins.cell(n, 1, line.lstrip("# "))
+        c.data_type = "s"
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+        if line.startswith("#"):
+            c.font = Font(bold=True, size=16 if line.startswith("# ") else 13)
+    blue, gray, yellow = (PatternFill("solid", fgColor=x) for x in ("1F4E78", "EDEDED", "FFF9E5"))
+    top = Alignment(wrap_text=True, vertical="top")
+    for k, name in enumerate(SHEET_COLUMNS, 1):
+        c = ws.cell(1, k, name)
+        c.font, c.fill, c.alignment = Font(bold=True, color="FFFFFF"), blue, Alignment(wrap_text=True, vertical="center")
+        ws.column_dimensions[get_column_letter(k)].width = WIDTHS[name]
+    lists = {}
+    for name, options in CHOICES.items():
+        dv = DataValidation(type="list", formula1='"' + ",".join(options) + '"', allow_blank=True, showErrorMessage=True,
+                            errorTitle="Please choose from the list", error="Choose one: " + ", ".join(options))
+        ws.add_data_validation(dv)
+        lists[name] = dv
+    number = DataValidation(type="decimal", operator="between", formula1="0", formula2="120", allow_blank=True,
+                            showErrorMessage=True, errorTitle="A number, please", error="Write the minutes as a number.")
+    ws.add_data_validation(number)
+    for n, row in enumerate(sheet, 2):
+        for k, name in enumerate(SHEET_COLUMNS, 1):
+            c = ws.cell(n, k, row[name] or None)
+            if row[name]:
+                c.data_type = "s"                      # text from the web is never a formula
+            c.alignment = top
+            answer = name in TO_FILL and row[name] != SKIP
+            c.fill = yellow if answer else gray
+            if answer and name in lists:
+                lists[name].add(c)
+            if name == MINUTES:
+                number.add(c)
+            if name in ("Web page", "Wikidata link") and row[name].startswith(("http://", "https://")):
+                c.hyperlink, c.font = row[name], Font(color="0563C1", underline="single")
+        ws.row_dimensions[n].height = 150
+    ws.freeze_panes = "D2"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+
+
+def instruction_lines(text: str) -> List[str]:
+    """The markdown instructions as one line per paragraph, heading, or list item. Pure."""
+    out: List[str] = []
+    for raw in text.splitlines():
+        s = raw.strip().replace("**", "").replace("`", "")
+        starts = re.match(r"(#|- |\d+\. )", s)
+        if not s:
+            out.append("")
+        elif starts or not out or not out[-1] or out[-1].startswith("#"):
+            out.append(("    " if raw.startswith("   ") else "") + s)
+        else:
+            out[-1] += " " + s
+    return out
 
 
 # ── I/O ─────────────────────────────────────────────────────────────────
@@ -413,9 +423,11 @@ def write_csv(path: Path, rows: List[dict], columns: List[str]) -> None:
         w.writerows(rows)
 
 
-UPLOADS = [("annotation_sheet.csv", "text/csv"), ("annotation_sheet_anya.csv", "text/csv"),
-           ("annotation_sheet_shuo.csv", "text/csv"), ("INSTRUCTIONS.md", "text/markdown"),
-           ("pilot_meta.json", "application/json"), ("internal/answers_internal.csv", "text/csv")]
+FOR_ANNOTATORS = [
+    ("annotation_sheet.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ("annotation_sheet.csv", "text/csv"), ("INSTRUCTIONS.md", "text/markdown")]
+UPLOADS = FOR_ANNOTATORS + [("internal/pilot_meta.json", "application/json"),
+                            ("internal/answers_internal.csv", "text/csv")]
 
 
 def upload(out: Path, bucket) -> List[str]:
@@ -428,8 +440,8 @@ def upload(out: Path, bucket) -> List[str]:
     for name, ctype in UPLOADS:
         bucket.blob(f"{BUCKET_DIR}/{name}").upload_from_filename(str(out / name), content_type=ctype, if_generation_match=0)
         done.append(f"gs://{bucket.name}/{BUCKET_DIR}/{name}")
-    bucket.blob(f"{BUCKET_DIR}/annotation_pilot_v3.py").upload_from_filename(__file__, content_type="text/x-python",
-                                                                              if_generation_match=0)
+    bucket.blob(f"{BUCKET_DIR}/internal/annotation_pilot_v3.py").upload_from_filename(
+        __file__, content_type="text/x-python", if_generation_match=0)
     return done
 
 
@@ -453,25 +465,25 @@ def build(files: List[str], seed: int, out: Path, proposals_csv: Path, test: boo
         if problems:
             raise SystemExit("the sample breaks a rule: " + "; ".join(problems))
     pages = pages_fn([r["evidence_id"] for r in sample])
-    wd = labels_fn([r["shown_qid"] for r in sample], out)
+    wd = labels_fn([r["pipeline_qid"] for r in sample], out / "internal")
     sheet, internal = sheets(sample, pages, wd)
+    text = TEMPLATE.read_text(encoding="utf-8")
     write_csv(out / "annotation_sheet.csv", sheet, SHEET_COLUMNS)
-    for who in ("anya", "shuo"):
-        shutil.copyfile(out / "annotation_sheet.csv", out / f"annotation_sheet_{who}.csv")
+    write_xlsx(out / "annotation_sheet.xlsx", sheet, text)
     write_csv(out / "internal" / "answers_internal.csv", internal, INTERNAL_COLUMNS)
-    (out / "INSTRUCTIONS.md").write_text(instructions(TEMPLATE.read_text(encoding="utf-8")), encoding="utf-8")
-    meta = {"seed": seed, "test": test, "definitions": DEFINITIONS, "changes": CHANGES, "files": files, "proposals": str(proposals_csv),
-            "sizes": {"confident": sum(1 for r in sample if r["stratum"] == "confident"),
-                      "uncertain": sum(1 for r in sample if r["stratum"] == "uncertain")},
+    (out / "INSTRUCTIONS.md").write_text(text, encoding="utf-8")
+    meta = {"seed": seed, "test": test, "definitions": DEFINITIONS, "changes": CHANGES, "files": files,
+            "proposals": str(proposals_csv),
+            "sizes": dict(Counter(r["stratum"] for r in sample)),
             "cap_per_university": None if test else CAP, "confident_cap_per_university": None if test else CONF_CAP,
-            "plant_min": PLANT_MIN, "min_rows_with_item": MIN_WITH_ITEM,
             "pool": {f"{u} {s}": n for (u, s), n in sorted(avail.items())},
             "per_university": dict(sorted(Counter(r["university_qid"] for r in sample).items())),
-            "shown_item_origin": dict(Counter(r["shown_item_origin"] for r in sample)),
-            "planted_kind": dict(Counter(r["planted_kind"] for r in sample if r["planted_kind"])),
+            "pipeline_answer": dict(Counter(r["pipeline_answer"] for r in sample)),
+            "pipeline_answer_by_stratum": {f"{s} {a}": n for (s, a), n in sorted(
+                Counter((r["stratum"], r["pipeline_answer"]) for r in sample).items())},
             "problems": problems,
             "method": __doc__.split("Draw (")[1].split("Inputs:")[0].strip()}
-    (out / "pilot_meta.json").write_text(json.dumps(meta, indent=2))
+    (out / "internal" / "pilot_meta.json").write_text(json.dumps(meta, indent=2))
     return meta
 
 
@@ -489,8 +501,8 @@ def main(argv=None) -> None:
         raise SystemExit("--test never uploads. Nothing was run.")
     out = Path(a.out) if a.out else (TEST_OUT if a.test else OUT)
     meta = build(a.files, a.seed, out, Path(a.proposals), a.test)
-    config.console.print(json.dumps({k: meta[k] for k in ("sizes", "per_university", "shown_item_origin",
-                                                          "planted_kind", "problems")}, indent=1))
+    config.console.print(json.dumps({k: meta[k] for k in ("sizes", "per_university", "pipeline_answer_by_stratum",
+                                                          "problems")}, indent=1))
     if a.upload:
         from google.cloud import storage
         for u in upload(out, storage.Client(project=config.GCP_PROJECT).bucket("academiabot")):

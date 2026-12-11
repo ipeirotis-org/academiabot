@@ -47,14 +47,6 @@ def test_strata_follow_the_definitions():
     assert "Q4 check" in rows["Q4 check"]["uncertain_reasons"]
     assert "duplicate proposal" in rows["In a proposal"]["uncertain_reasons"]
     assert rows["New clean"]["stratum"] == "confident"          # Anya, 2026-12-08: new counts too
-    assert rows["In a proposal"]["plant_options"] == {"duplicate_other_item": "Q7"}
-
-
-def test_plant_options_q1_removed_and_unchosen_candidate():
-    n = node("x", "Music", None, "uncertain", cands=["Q50"],
-             flags=["same QID Q40 as another unit of this tree; QID removed until a person decides"])
-    n["alignment_candidates"].append({"qid": "Q40", "found_by": ["merge check"], "chosen": False})
-    assert ap.plant_options(n, {}) == {"q1_removed_qid": "Q40", "unchosen_candidate": "Q50"}
 
 
 def test_the_draw_is_50_50_capped_spread_shuffled_and_the_same_for_the_same_seed():
@@ -80,81 +72,11 @@ def test_one_big_university_never_passes_the_cap():
     assert ap.check(sample) == []
 
 
-def test_planted_rows_are_marked_and_never_count_as_pipeline_errors():
-    sample = ap.draw(rows_of([university(i) for i in range(12)]), 3)
-    planted = [r for r in sample if r["shown_item_origin"] == "planted"]
-    assert len(planted) >= ap.PLANT_MIN and all(r["stratum"] == "uncertain" for r in planted)
-    assert all(r["planted_kind"] in ap.PLANT_KINDS for r in planted)
-    assert all(r["counts_as_pipeline_error"] == "never (planted)" and "planted" in r["expected_Q2"] for r in planted)
-    own = [r for r in sample if r["shown_item_origin"] == "pipeline"]
-    assert own and all(r["shown_qid"] == r["pipeline_qid"] and r["counts_as_pipeline_error"] == "yes if Q2 is no"
-                       for r in own)
-    none = [r for r in sample if r["shown_item_origin"] == "none"]
-    assert all(not r["shown_qid"] and r["planted_kind"] == "" for r in none)
-    assert sum(1 for r in sample if r["shown_qid"]) >= ap.MIN_WITH_ITEM
-
-
-def test_planted_kinds_take_turns():
-    docs = [university(i) for i in range(12)]
-    for d in docs:
-        for n in d["nodes"]:
-            if n["node_id"].startswith("u"):
-                n["wikidata_duplicates"] = ["Q7" + n["node_id"][1:] + d["university_qid"][1:]]
-                n["flags"].append(f"same QID Q8{d['university_qid'][1:]}{n['node_id'][1:]} as another unit of this "
-                                  "tree; QID removed until a person decides")
-    kinds = {r["planted_kind"] for r in ap.draw(rows_of(docs), 5) if r["planted_kind"]}
-    assert kinds == set(ap.PLANT_KINDS)
-
-
-def test_check_reports_each_broken_quota():
-    sample = ap.draw(rows_of([university(i, plant=False) for i in range(12)]), 2)
-    assert any("planted rows" in p for p in ap.check(sample))
-    small = ap.draw(rows_of([university(i, 3, 3) for i in range(2)]), 2)
-    assert any("strata" in p for p in ap.check(small))
-
-
-def test_the_sheet_hides_the_stratum_and_the_blank_copies_match(tmp_path):
-    files = []
-    for i in range(12):
-        f = tmp_path / f"u{i}.json"
-        f.write_text(json.dumps(university(i)))
-        files.append(str(f))
-    out = tmp_path / "v3"
-    pages = lambda ids: {e: {"text": "The Dept C1 is part of the school.", "outcome": "ok", "name_check": "done"}
-                         for e in ids}
-    labels = lambda qids, folder: {q: (f"label {q}", "a department") for q in qids if q}
-    meta = ap.build(files, 11, out, tmp_path / "none.csv", pages_fn=pages, labels_fn=labels)
-    assert meta["problems"] == [] and meta["seed"] == 11
-    head = open(out / "annotation_sheet.csv", encoding="utf-8").readline()
-    assert "stratum" not in head and "planted" not in head and "origin" not in head
-    for who in ("anya", "shuo"):
-        assert (out / f"annotation_sheet_{who}.csv").read_bytes() == (out / "annotation_sheet.csv").read_bytes()
-    sheet = list(csv.DictReader(open(out / "annotation_sheet.csv", encoding="utf-8")))
-    internal = list(csv.DictReader(open(out / "internal" / "answers_internal.csv", encoding="utf-8")))
-    assert [r["item_id"] for r in sheet] == [r["item_id"] for r in internal]
-    assert all(r["Q1_parent_answer (yes/no/unclear)"] == "" and r["notes"] == "" for r in sheet)
-    assert all(r["stratum"] in ("confident", "uncertain") for r in internal)
-    for s, i in zip(sheet, internal):
-        assert s["proposed_wikidata_qid"] == i["shown_qid"]
-    text = (out / "INSTRUCTIONS.md").read_text()
-    assert "pilot 3, 100 items" in text and "12 U.S. universities" in text
-    assert "Open the source_url and check the page too" in text           # v2b: both the excerpt and the page
-
-
 def test_the_real_draw_needs_12_universities(tmp_path):
     f = tmp_path / "u.json"
     f.write_text(json.dumps(university(1)))
     with pytest.raises(SystemExit, match="12 final files"):
         ap.build([str(f)], 1, tmp_path / "o", tmp_path / "p.csv")
-
-
-def test_excerpts_as_in_pilot_v2():
-    assert ap.excerpt_for(None, "Physics").startswith("[No saved copy")
-    assert "not an HTML page" in ap.excerpt_for({"text": "", "name_check": "skipped: PDF"}, "Physics")
-    assert "Department of Physics" in ap.excerpt_for({"text": "Our Department of Physics is in the school."},
-                                                     "Department of Physics")
-    assert "Physics" in ap.excerpt_for({"text": "Units: Physics, Chemistry."}, "Department of Physics")
-    assert ap.excerpt_for({"text": "Nothing here."}, "Department of Art").startswith("[No sentence")
 
 
 class FakeBlob:
@@ -188,6 +110,8 @@ def test_upload_never_overwrites_and_stops_before_any_upload(tmp_path):
     b = FakeBucket()
     done = ap.upload(tmp_path, b)
     assert len(done) == len(ap.UPLOADS) and "annotation_pilot/v3/internal/answers_internal.csv" in b.store
+    assert {n.split("v3/")[1] for n in b.store if "/internal/" not in n} == {
+        "annotation_sheet.xlsx", "annotation_sheet.csv", "INSTRUCTIONS.md"}                # nothing else for annotators
     before = dict(b.store)
     with pytest.raises(SystemExit, match="Nothing was uploaded"):
         ap.upload(tmp_path, b)
@@ -235,24 +159,9 @@ def test_the_definition_is_recorded_in_pilot_meta(tmp_path):
         files.append(str(f))
     meta = ap.build(files, 4, tmp_path / "v3", tmp_path / "none.csv",
                     pages_fn=lambda ids: {}, labels_fn=lambda q, f: {})
-    saved = json.loads((tmp_path / "v3" / "pilot_meta.json").read_text())
+    saved = json.loads((tmp_path / "v3" / "internal" / "pilot_meta.json").read_text())
     assert saved["definitions"] == ap.DEFINITIONS and "new" in saved["definitions"]["confident"]
     assert len(saved["definitions"]["ignored_flags"]) == 3 and meta["problems"] == []
-
-
-def test_many_new_confident_units_still_give_60_rows_with_an_item():
-    docs = []
-    for i in range(12):
-        d = university(i, 4, 10, 0)
-        d["nodes"] += [node(f"w{j}", f"New Dept {j}", None, "new") for j in range(12)]   # confident, no QID
-        docs.append(d)
-    sample = ap.draw(rows_of(docs), 9)
-    assert ap.check(sample) == []
-    conf = [r for r in sample if r["stratum"] == "confident"]
-    assert {r["confident_draw"] for r in conf} <= {"with item (minimum)", "whole pool"}
-    assert any(r["confident_draw"] == "with item (minimum)" for r in conf)
-    assert all(r["pipeline_qid"] for r in conf if r["confident_draw"] == "with item (minimum)")
-    assert all(r["confident_draw"] == "" for r in sample if r["stratum"] == "uncertain")
 
 
 def test_a_register_merge_note_is_ignored_but_other_register_flags_count(tmp_path):
@@ -267,3 +176,99 @@ def test_a_register_merge_note_is_ignored_but_other_register_flags_count(tmp_pat
     got = {r["node_id"]: r["stratum"] for r in rows_of([d])}
     assert got == {"a": "confident", "b": "confident", "c": "uncertain", "e": "uncertain", "f": "uncertain"}
     assert any("after the first draw (seed 20261211)" in c for c in ap.CHANGES)
+
+
+def sample_of(seed=3, n=12):
+    return ap.draw(rows_of([university(i) for i in range(n)]), seed)
+
+
+def test_every_item_shown_is_the_pipelines_own_and_rows_without_one_ask_question_3():
+    sample = sample_of()
+    other = ap.draw([{**r, "alignment": "uncertain"} for r in rows_of(
+        [university(i) for i in range(12)])], 3)
+    sheet, internal = ap.sheets(sample, {}, {})
+    for s, i in zip(sheet, internal):
+        assert s["Wikidata link"] == (f"https://www.wikidata.org/wiki/{i['pipeline_qid']}" if i["pipeline_qid"] else "")
+        assert (s[ap.Q2], s[ap.Q3], s[ap.Q3_LINK]) == (("", "skip", "skip") if i["pipeline_qid"] else ("skip", "", ""))
+        assert s[ap.Q1] == "" and s[ap.NOTES] == "" and s[ap.MINUTES] == ""
+    assert {i["pipeline_answer"] for i in internal} == {"item", "new"}
+    undecided = [r for r in other if not r["pipeline_qid"]]
+    assert undecided and all(r["pipeline_answer"] == "undecided" and r["counts_as_pipeline_error"].startswith("never")
+                             for r in undecided)
+
+
+def test_check_reports_a_broken_quota():
+    small = ap.draw(rows_of([university(i, 3, 3) for i in range(2)]), 2)
+    assert any("strata" in p for p in ap.check(small))
+    s = sample_of()
+    assert ap.check(s) == [] and any("twice" in p for p in ap.check(s[:-1] + [s[0]]))
+
+
+def built(tmp_path, text="The Dept C1 is part of the school."):
+    files = []
+    for i in range(12):
+        f = tmp_path / f"u{i}.json"
+        f.write_text(json.dumps(university(i)))
+        files.append(str(f))
+    out = tmp_path / "v3"
+    ap.build(files, 11, out, tmp_path / "none.csv",
+             pages_fn=lambda ids: {e: {"text": text, "outcome": "ok", "name_check": "done"} for e in ids},
+             labels_fn=lambda qids, folder: {q: (f"label {q}", "a department") for q in qids if q})
+    return out
+
+
+def test_the_files_for_annotators_hide_the_strata_and_match_the_key(tmp_path):
+    from openpyxl import load_workbook
+    out = built(tmp_path)
+    sheet = list(csv.DictReader(open(out / "annotation_sheet.csv", encoding="utf-8")))
+    internal = list(csv.DictReader(open(out / "internal" / "answers_internal.csv", encoding="utf-8")))
+    assert [r["Row"] for r in sheet] == [r["item_id"] for r in internal] and len(sheet) == 100
+    assert {r["stratum"] for r in internal} == {"confident", "uncertain"}
+    wb = load_workbook(out / "annotation_sheet.xlsx")
+    cells = [str(c.value) for ws in wb for row in ws.iter_rows() for c in row if c.value is not None]
+    seen = " ".join(cells + [(out / n).read_text(encoding="utf-8") for n in ("annotation_sheet.csv", "INSTRUCTIONS.md")]).lower()
+    for word in ("stratum", "confident", "uncertain", "planted", "pipeline", "discover-", "qid", "academiabot", "sparql"):
+        assert word not in seen, word
+
+
+def test_every_answer_cell_has_a_dropdown_and_skip_cells_have_none(tmp_path):
+    from openpyxl import load_workbook
+    ws = load_workbook(built(tmp_path) / "annotation_sheet.xlsx")["Sheet"]
+    head = [c.value for c in ws[1]]
+    assert head == ap.SHEET_COLUMNS and ws.max_row == 101
+    for name, options in ap.CHOICES.items():
+        col = head.index(name) + 1
+        for n in range(2, 102):
+            cell = ws.cell(n, col)
+            here = [d for d in ws.data_validations.dataValidation if d.type == "list" and cell.coordinate in d.sqref]
+            assert len(here) == (0 if cell.value == "skip" else 1), (name, n)
+            assert all(d.formula1 == '"' + ",".join(options) + '"' for d in here)
+    assert any(d.type == "decimal" for d in ws.data_validations.dataValidation)
+
+
+def test_text_from_the_web_never_becomes_a_formula(tmp_path):
+    from openpyxl import load_workbook
+    assert ap.safe_cell('=HYPERLINK("x")').startswith(" =") and ap.safe_cell("a\x07b") == "ab"
+    ws = load_workbook(built(tmp_path, text="=1+1 Dept C1 here") / "annotation_sheet.xlsx")["Sheet"]
+    assert all(c.data_type != "f" for row in ws.iter_rows() for c in row)
+
+
+def test_the_instructions_cover_every_question_and_problem():
+    t = ap.TEMPLATE.read_text(encoding="utf-8")
+    for q in ("Question 1", "Question 2", "Question 3"):
+        assert f"## {q}" in t and f'**{q}, "' in t            # a section and a worked example
+    for s in ("What is Wikidata?", "for up to 2 minutes", "page did not load", "5 minutes for each row", "no web page"):
+        assert s in t
+    lines = ap.instruction_lines(t)
+    assert lines[0].startswith("# ") and not any("**" in l or "`" in l for l in lines)
+
+
+def test_excerpts():
+    assert ap.excerpt_for(None, "Physics", "") == "[There is no web page for this row.]"
+    assert ap.excerpt_for(None, "Physics").startswith("[We have no copy")
+    assert "Department of Physics" in ap.excerpt_for({"text": "Our Department of Physics is in the school."},
+                                                     "Department of Physics")
+    assert "Physics" in ap.excerpt_for({"text": "Units: Physics, Chemistry."}, "Department of Physics")
+    for refused in ({"text": "Just a moment..."}, {"text": "403 Forbidden", "outcome": "http_error"}):
+        assert ap.excerpt_for(refused, "Physics").startswith("[We have no copy")
+    assert "does not show" in ap.excerpt_for({"text": "Nothing here."}, "Department of Art")
