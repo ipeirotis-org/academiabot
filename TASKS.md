@@ -391,6 +391,13 @@ Warning: preview only. Do not run the file in QuickStatements.
 
 **You do yourself:** Read every line of the NYU export.
 
+Status on 2026-12-18 (NYU level 1, pull request 35):
+
+- [ ] Check 1: the QuickStatements preview. It needs Shuo or Panos.
+- [x] Check 2: rejects are absent, and fixes wait for a new accept (pytest test).
+- [x] Check 3: no `review_protocol.json`, so the export refuses (pytest test).
+- [x] Check 4: the manifest has 17 statement rows and a reason for each of the 44 units left out.
+
 - [ ] **Hand to Panos:** the NYU export file, previewed and accepted by the tool.
 
 ### Anya, weeks 10 and 11 (Dec 11 to 17): page first, the first upload, the final report
