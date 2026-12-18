@@ -973,6 +973,77 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   The cost cap is $400 since 2026-12-08 (`DEFAULT_CAP_USD`, and `CAP_USD` in the deploy script;
   Anya raised it from $250). It is a safety limit against runaway cost only, not a budget. Every
   progress line still logs the running total (`total_usd`; "cost so far" in `why`).
+- Review proposals (branch `anya-review`, 2026-12-08; not in TASKS.md or SPECS.md):
+  `python -m wikidata_discover.review_proposals FILE_OR_GS_URI... [--reuse-reads]` reads
+  hierarchy files and the snapshot next to each (`<run>/hierarchy/<QID>/snapshot.json`) and
+  writes `results/review/proposals.csv` (kinds `duplicate`, rule 9.4, and `wrong_type`, rule
+  9.5; blank `decision`, `reviewer`, `notes`, kept by `proposal_id` on a rerun) and
+  `proposal_counts.csv`. Strong: a shared website, ISNI, Ringgold, or ROR; else weak. A
+  shared location or street address alone is weak (Anya, 2026-12-11: 48 Teachers College pairs
+  shared one building). Run on the 12 files: 6 strong, 193 weak, 28 wrong types. Only units are paired (nodes, and snapshot items typed
+  school, department, program, or campus that the rules keep). A wrong type needs our type to
+  agree with the name; a school or college typed "faculty" is never listed. Wikidata reads go
+  to `results/review/wikidata_reads/<QID>/`. Never writes to Wikidata. Test run 2026-12-08 on
+  Caltech (`discover-20261208T120653Z-e39249`) and MIT (`discover-20261208T171451Z-222805`):
+  1 strong duplicate (MIT Biology, Q104101084 and Q6716283), 2 wrong types (MIT programs typed
+  academic department), 5 pairs skipped as out of scope (telescopes, sports teams).
+- Annotation pilot 3 (branch `anya-review`): `python -m wikidata_discover.annotation_pilot_v3
+  --seed N FILE... --proposals CSV [--upload]` draws 100 units (50 confident, 50 uncertain;
+  definitions and draw in the module docstring) from the 12 final files. Changed 2026-12-11:
+  outside annotators (Time Etc, coordinated by Shuo) check the pipeline's answers, so the
+  planted items and the 60-row quota were dropped (the planted items came back in r3, below). Question 2 is on rows with an item, question 3
+  (search Wikidata) on rows without one. `annotation_sheet.xlsx` has a dropdown in every answer
+  cell; instructions are `data/annotation_instructions_v3.md`, with no project terms (a test checks).
+  The strata and flags are only in `internal/answers_internal.csv`; `pipeline_answer` is item, new, or
+  undecided (a "found" on an undecided row is never a pipeline error). The register "merged into"
+  note no longer makes a unit uncertain (changed after the first draw, before the upload;
+  `changes` in `internal/pilot_meta.json`). Drawn and uploaded 2026-12-11, seed 20261211, to
+  `gs://academiabot/annotation_pilot/v3/` (never overwritten): confident 7 item, 43 new;
+  uncertain 19 item, 27 new, 4 undecided. Local inputs and draws: `results/runs/review_20261211/`.
+  **Send revision r2 instead** (`--revision r2`, `v3/r2/`, 2026-12-11, before anything was sent): 20
+  rows with an item in each group, because 7 was too few. Same seed. Confident 20 item, 30 new;
+  uncertain 20 item, 27 new, 3 undecided. Rows with an item are oversampled, so use `draw_weight`
+  for a rate over a whole group. The files in `v3/` itself are superseded.
+  **Now send r3** (`--revision r3`, `v3/r3/`, 2026-12-11): planted items are back (Anya). The same 100
+  units and order as r2, but 15 uncertain rows without a pipeline item show a likely wrong item
+  in question 2 (`shown_item_origin`, `planted_kind` in the key), not question 3. They never
+  count as pipeline errors. A planted item can be right: P025 (CUNY School of Professional
+  Studies) and P030 (NYU History) look right, so a "yes" there is not an annotator's error.
+- Pilot 3 is a measurement; its answers never enter reviews and can never authorize an export.
+  Whether Prolific workers may judge Wikidata items is a question for Panos and Shuo.
+  Pilot 3 answers go to their own BigQuery table, `annotations`, never to `reviews`.
+- Pilot 3 revision r4 (2026-12-18, `annotation_pilot_r4.py`, rules in its docstring): the 100 real rows of
+  r2, unchanged, plus 18 planted rows, shuffled and numbered R001 to R118, seed 20261218:
+  - 6 Q1: a sibling school shown as the parent (expected no);
+  - 6 Q2: a Wikidata academic department item with the same plain label ("Department of Psychology") at
+    another university, found by a read-only search of all Wikidata; the label names no university, only the
+    description does (expected no). Items from the 12 files were dropped: 479 of their 486 labels name the
+    university, which gives the answer away;
+  - 3 Q3: Caltech divisions with no item (expected not found);
+  - 3 Q3: A1 colleges or schools with an item, shown as new (expected found, with the QID).
+  The key (`internal/answers_internal.csv`) marks planted rows, their graded question and expected answer, and
+  never counts them as pipeline errors; `r2_item_id` keeps each real row's r2 number. Built locally only, in
+  `results/runs/review_20261211/pilot_v3_r4/`; not uploaded and not sent, until Panos answers. Limits: the 3
+  A1 rows come from universities outside the 12, and 2 of their items have an older name (William Paterson,
+  West Texas A&M). The worktree needs `WD_BOT_USERAGENT` (from `.env`) for the Wikidata reads.
+- Pilot 3 screening test (2026-12-18, `annotation_screening.py`): 10 rows, units never in r4, seed 20261219.
+  5 gold rows (Q1 yes, Q1 no, Q2 yes, Q2 no, Q3 found), pass with 4 of 5. `score` refuses until a person
+  fills `confirmed_by` for each gold row in `internal/screening_key.csv`. Built locally in
+  `results/runs/review_20261211/screening/`.
+- Pilot 3 web form (2026-12-18, `annotation_form.py`, rules in its docstring): Flask, one row per screen,
+  Prolific ids or a Time Etc `annotator` id, time per row (server and visible time), completion codes from
+  `FORM_CODE_SCREENING` / `FORM_CODE_MAIN`, answers only appended (local JSONL or one bucket object per
+  record), `export` for the Excel backup. It never loads an answer key and stores no IP address. Local only
+  (`serve` binds 127.0.0.1). The Cloud Run steps and the two permissions Panos must grant are in
+  `docs/PILOT3_FORM_PERMISSIONS.md`.
+- Review proposals list (2026-12-18): `review_proposals` writes to `results/review_proposals/` (not
+  `results/review/`, which Shuo's review code ignores and uses for its sheets). `--upload LABEL` copies
+  the list to `gs://academiabot/review_proposals/<LABEL>/`, and `upload-filled FILE --reviewer NAME`
+  copies a filled copy to `review_proposals/filled/<UTC time>_<NAME>_<file>`. Both refuse when any
+  object is already there (if_generation_match=0). The pilot 3 lists are uploaded as labels
+  `review_20261211` and `review_20261211_first` (227 proposals each, no decision filled yet).
+- `docs/SCOPE_GAPS.md`: non-academic units in the 12 final files (2026-12-11), for a later
+  decision. The files were not rerun.
 - Week 8 additions (2026-12-11, branch `anya-week-8`; `docs/MODELING_RULES.md` section 12): with
   `--apply-rules`, `modeling_rules.week8_out` and the reviewed `data/exclusions.csv` (only rows
   with decision "approve") leave out more units, inside `hierarchy_file.leave_out_more`, so before
@@ -1252,6 +1323,16 @@ All LLM API keys are stored in **GCP Secret Manager** under project `wikidata-ac
 | `openai-api-key` | OpenAI API key for GPT-4o / Responses API | `llm_helpers.py`, Cloud Functions |
 | `anthropic-api-key` | Anthropic API key for Claude models | `llm_helpers.py` (`ANTHROPIC_API_KEY`) |
 | `gemini-api-key` | Google Gemini API key | `llm_helpers.py` (`GOOGLE_API_KEY`) |
+| `prolific-api-key` | Prolific API key (`PROLIFIC_API_KEY` in `.env`). Read only, plus DRAFT studies | Annotation pilot scripts only, read at run time |
+
+Rules for `prolific-api-key` (Anya, 2026-12-18):
+
+- Never print, log, or commit it. Read it from Secret Manager (or `.env`) at run time only.
+- Use it only for read-only checks and to create DRAFT studies.
+- Never publish or launch a study, approve or reject submissions, pay bonuses, or message
+  participants. Anya does these in the Prolific website after a check.
+- The workspace holds 5 studies of other projects. Read only their names and status. Never
+  change them.
 
 **Accessing secrets in code** (via `google-cloud-secret-manager`):
 ```python
