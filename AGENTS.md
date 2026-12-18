@@ -1009,6 +1009,9 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   in question 2 (`shown_item_origin`, `planted_kind` in the key), not question 3. They never
   count as pipeline errors. A planted item can be right: P025 (CUNY School of Professional
   Studies) and P030 (NYU History) look right, so a "yes" there is not an annotator's error.
+- Pilot 3 is a measurement; its answers never enter reviews and can never authorize an export.
+  Whether Prolific workers may judge Wikidata items is a question for Panos and Shuo.
+  Pilot 3 answers go to their own BigQuery table, `annotations`, never to `reviews`.
 - `docs/SCOPE_GAPS.md`: non-academic units in the 12 final files (2026-12-11), for a later
   decision. The files were not rerun.
 - Week 8 additions (2026-12-11, branch `anya-week-8`; `docs/MODELING_RULES.md` section 12): with
@@ -1290,6 +1293,16 @@ All LLM API keys are stored in **GCP Secret Manager** under project `wikidata-ac
 | `openai-api-key` | OpenAI API key for GPT-4o / Responses API | `llm_helpers.py`, Cloud Functions |
 | `anthropic-api-key` | Anthropic API key for Claude models | `llm_helpers.py` (`ANTHROPIC_API_KEY`) |
 | `gemini-api-key` | Google Gemini API key | `llm_helpers.py` (`GOOGLE_API_KEY`) |
+| `prolific-api-key` | Prolific API key (`PROLIFIC_API_KEY` in `.env`). Read only, plus DRAFT studies | Annotation pilot scripts only, read at run time |
+
+Rules for `prolific-api-key` (Anya, 2026-12-18):
+
+- Never print, log, or commit it. Read it from Secret Manager (or `.env`) at run time only.
+- Use it only for read-only checks and to create DRAFT studies.
+- Never publish or launch a study, approve or reject submissions, pay bonuses, or message
+  participants. Anya does these in the Prolific website after a check.
+- The workspace holds 5 studies of other projects. Read only their names and status. Never
+  change them.
 
 **Accessing secrets in code** (via `google-cloud-secret-manager`):
 ```python
