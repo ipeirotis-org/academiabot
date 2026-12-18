@@ -1123,6 +1123,9 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   code came in by a merge of `claude/shuo-week8` (PR 32 was closed without a merge), with his okay.
   Protocol since 2026-12-18 (approved by Panos, reported by Anya): reviewers anya, shuo, panos; one accept
   is enough. NYU level 1 from Anya's real accepts: 17 lines, 15 units, pre-upload check PASSED. Not uploaded.
+  Before the first real upload (weeks 10 and 11), `required_accepts` goes back to 2, because TASKS.md says
+  Anya and Shuo review every school together. Then export again: a PASSED export made with one accept is
+  not enough for an upload. The code does not enforce this; a person changes the protocol file.
 - Exporter general pages (2026-12-18): a home page that 5 or more units of the file cite
   (`GENERAL_PAGE_MIN_NODES`; NYU: `allnyu.nyu.edu/` 21 units, `tisch.nyu.edu/` 14) gives way to the unit's
   own saved page (an ok page of the same node on its own website host). A page saved for another node

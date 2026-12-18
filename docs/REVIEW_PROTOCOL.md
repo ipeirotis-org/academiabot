@@ -40,4 +40,12 @@ These steps are for units that two people reviewed. Put their two names after `-
 
 ## Before an upload
 
+**Before the first real upload (weeks 10 and 11), `required_accepts` goes back to 2.** `TASKS.md`
+says that Anya and Shuo review every school together, on its current version. One accept is
+enough only for exports that nobody uploads.
+
+1. Change `required_accepts` to 2 in `review_protocol.json` and on this page, in one commit.
+2. Get a second accept, from a different reviewer, for every unit in the file.
+3. Export again. An export made with one accept is not valid for the upload.
+
 Run the pre-upload check on the export file and its manifest. Upload only when it says PASSED.
