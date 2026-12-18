@@ -35,6 +35,7 @@ TYPE_QIDS: Dict[str, Tuple[str, ...]] = {
     "department": ("Q1183543", "Q2467461"),
     "program": ("Q1664727",),
     "center": ("Q4830453",),
+    "campus": ("Q209465",),      # campus type: Q209465, decided by Anya, approved by Panos, 2026-12-18
 }
 COUNTRY_QIDS: Dict[str, str] = {
     "United States": "Q30", "United Arab Emirates": "Q878", "China": "Q148", "United Kingdom": "Q145",

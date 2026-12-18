@@ -1112,7 +1112,8 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   `evidence` table on each saved page; `node_version` unchanged), and `export_meta.json` under
   `results/export/<QID>/<export id>/`. Rules and references are in the module docstring. It reuses
   Shuo's `protocol.authorization`, `TYPE_QIDS`, and `COUNTRY_QIDS`, so the pre-upload check and the
-  export agree. P31 is written only from `exporter.EXPORT_P31` (department Q2467461 only): the
+  export agree. P31 is written only from `exporter.EXPORT_P31` (department Q2467461;
+  campus type: Q209465, decided by Anya, approved by Panos, 2026-12-18): the
   P31 classes in the data model above are wrong on Wikidata (checked 2026-12-18: Q31855 "research
   institute", Q1183543 "device", Q1664727 a religious institute, Q4830453 "business"), so every
   other type waits on Panos. `preupload` now rebuilds the same level and `--under` scope as the

@@ -75,6 +75,11 @@ the heading "Academic Departments and Programs", so the page does not settle it.
 
 A campus is a place. Record it with type campus.
 
+**Campus type: Q209465, decided by Anya, approved by Panos, 2026-12-18.** A new campus gets P31 = campus (Q209465), not
+satellite campus (Q4819632). Its link to the university is P749, as for every other unit. The
+9 new NYU study-away sites use this class. NYU Berlin already exists on Wikidata (Q99285162,
+P31 = campus), so it gets only the missing P749. P31 on existing items does not change.
+
 A campus can have its own schools, and it can be in another country. Record a campus's
 country from the campus's own page. Never copy the country from the parent university.
 

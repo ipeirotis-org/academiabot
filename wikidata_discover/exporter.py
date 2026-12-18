@@ -37,8 +37,8 @@ Every statement that still cites a general page is listed in the manifest column
 
 P31: only the classes in EXPORT_P31 are written. AGENTS.md's data model lists classes that are
 wrong on Wikidata (Q31855 is "research institute", Q1183543 "device", Q1664727 a religious
-institute, Q4830453 "business"; checked 2026-12-18), so every type except department waits on
-Panos. A new unit of such a type is left out with that reason.
+institute, Q4830453 "business"; checked 2026-12-18), so every type except department and
+campus waits on Panos (campus type: Q209465, decided by Anya, approved by Panos, 2026-12-18). A new unit of such a type is left out with that reason.
 
 A unit is exported whole or not at all: when one of its statements has no reference, the unit
 is left out, with the reason.
@@ -68,7 +68,10 @@ console = config.console
 
 # The P31 the export writes for each unit type. Only classes checked on Wikidata and agreed are
 # here; every other type waits on Panos (see the module docstring).
-EXPORT_P31: Dict[str, str] = {"department": "Q2467461"}
+EXPORT_P31: Dict[str, str] = {
+    "department": "Q2467461",
+    "campus": "Q209465",      # campus type: Q209465, decided by Anya, approved by Panos, 2026-12-18
+}
 
 MANIFEST_COLUMNS = ["line", "statement", "node_id", "node_version", "review_ids", "status", "reason",
                     "fact", "evidence_id", "reference_url", "retrieved", "reference_note"]

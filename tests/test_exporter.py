@@ -346,3 +346,31 @@ def test_the_manifest_lists_statements_that_still_cite_a_general_page(monkeypatc
     noted = [r["node_id"] for r in rows if r["reference_note"]]
     assert noted == ["n00001", "n00002", "n00003", "n00004"]
     assert "s0.example.edu/about/where" in text.splitlines()[0]
+
+
+# ── campus type: Q209465, decided by Anya, approved by Panos, 2026-12-18 ─
+
+def test_a_new_campus_is_created_as_a_campus_with_p749_to_the_university():
+    h = hierarchy()
+    n = node(h, "n00182")
+    n.update({"unit_type": "campus", "name": "NYU Accra", "aliases": [], "website": "",
+              "description": "academic center of New York University in Accra, Ghana",
+              "country": {"label": "Ghana", "qid": None, "source": DEPT_URL}, "parent_ids": ["root"],
+              "parents_shown": [{"node_id": "root", "name": "New York University", "qid": "Q49210"}]})
+    n["parent_links"] = [{**n["parent_links"][0], "parent_id": "root", "parent_qid": "Q49210"}]
+    _, manifest = X.build(h, accepted(h), PROTOCOL, level=2)
+    rows = [P.parse_statement(r["statement"]) for r in rows_of(manifest, "n00182")]
+    values = {r["prop"]: r["value"] for r in rows}
+    assert values["P31"] == "Q209465" and values["P749"] == "Q49210" and values["P17"] == "Q117"
+    assert all(r["refs"].get("S854") and r["refs"].get("S813") for r in rows if r["prop"] in ("P31", "P749", "P17"))
+    assert "P361" not in values
+
+
+def test_the_pre_upload_check_allows_only_the_approved_campus_class():
+    assert X.EXPORT_P31["campus"] == "Q209465" and proto.TYPE_QIDS["campus"] == ("Q209465",)
+    h = hierarchy()
+    n = node(h, "n00182")
+    n["unit_type"] = "campus"
+    line = f'LAST|P31|{{}}|S854|"{DEPT_URL}"|S813|{DAY}'
+    assert P.value_problems(P.parse_statement(line.format("Q209465")), n) == []
+    assert any("P31 Q4819632 is not allowed" in p for p in P.value_problems(P.parse_statement(line.format("Q4819632")), n))
