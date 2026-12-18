@@ -1143,6 +1143,10 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   removes that parent, its link, and its saved "parent link" page. No source is needed. `review load` and
   `apply_fixes` both refuse it when no parent would remain, when the unit has no parent k, or with another
   `fix_parent_<k>_` value. It works on sheets made before the change: columns and `shown_hash` are the same.
+- Parent pages on the review sheet (Anya, 2026-12-18; changes Shuo's `review.py`): `pages_of` also lists the
+  saved "parent link" page of each parent, with its own `url_checked_<k>`, and `parent_<k>_source` shows it.
+  This is the page the export cites. A parent page that did not load (NYU: 22 of 35) is not listed, because
+  the export cites the unit's page then. Sheets made before this change still load with their own columns.
 - Week 9 `ingest_qids` (2026-12-18): after a person uploads a school file, `python -m
   wikidata_discover.ingest_qids find HIERARCHY.json MANIFEST.csv` looks up each created unit (English
   label and P749 to its parent, SPARQL read only) and writes `ingest_candidates.csv` (qid filled only

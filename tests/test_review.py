@@ -565,3 +565,66 @@ def test_a_removal_that_cannot_be_right_is_refused():
 
 def test_the_sheet_readme_explains_the_removal():
     assert any("none in fix_parent_<k>" in line for line in R.README_LINES)
+
+
+# ── each parent's own source page (Anya, week 9) ────────────────────────
+
+PARENT_URL = "https://bulletins.example.edu/arts-science/"
+
+
+def with_parent_page(nid="n00022", k=2, outcome="ok", url=PARENT_URL):
+    h = hierarchy()
+    n = next(x for x in h["nodes"] if x["node_id"] == nid)
+    n["evidence"] = list(n.get("evidence") or []) + [
+        {"fact": "parent link", "parent_id": conf.parents(n)[k - 1]["parent_id"], "url": url, "outcome": outcome,
+         "evidence_id": "pl", "fetched_at": "2026-12-18T00:00:00Z"}]
+    return h, n
+
+
+def test_a_parent_with_its_own_page_gets_its_own_url_checked_column():
+    h, n = with_parent_page()
+    rows, columns, fill = R.build_rows(h, "blind")
+    r = next(x for x in rows if x["node_id"] == "n00022")
+    k = next(i for i in range(1, 9) if r.get(f"page_{i}_url") == PARENT_URL)
+    assert r[f"page_{k}_fact"].startswith("parent 2 link (") and f"url_checked_{k}" in fill
+    assert r["parent_2_source"] == PARENT_URL and r["parent_1_source"] == r["page_1_url"]
+    assert r["page_1_fact"] == "unit, parent 1 link"      # page 1 no longer stands for parent 2
+
+
+def test_the_sheet_shows_the_page_the_export_cites():
+    from wikidata_discover import exporter as X
+    for outcome in ("ok", "http_error"):
+        h, n = with_parent_page(outcome=outcome)
+        for e in n["evidence"]:
+            e["fetched_at"] = "2026-12-18T00:00:00Z"
+        r = next(x for x in R.build_rows(h, "blind")[0] if x["node_id"] == "n00022")
+        cited = X.reference_for(n, "P749", conf.parents(n)[1]["parent_id"])
+        assert cited is None or r["parent_2_source"] == cited["url"]
+        assert (PARENT_URL in [p["url"] for p in R.pages_of(n)]) == (outcome == "ok")
+
+
+def test_one_page_for_two_facts_is_listed_once():
+    h, n = with_parent_page()
+    n["country"] = {"label": "China", "source": PARENT_URL}
+    n["evidence"] = [e for e in n["evidence"] if e["fact"] != "country"] + [
+        {"fact": "country", "url": PARENT_URL, "outcome": "ok"}]
+    facts = [p["fact"] for p in R.pages_of(n) if p["url"] == PARENT_URL]
+    assert len(facts) == 1 and "parent 2 link" in facts[0] and facts[0].endswith(", country")
+    h, n = with_parent_page(url=R.pages_of(next(x for x in hierarchy()["nodes"] if x["node_id"] == "n00022"))[0]["url"])
+    assert len({p["url"] for p in R.pages_of(n)}) == len(R.pages_of(n))
+
+
+def test_an_accept_needs_yes_for_the_parent_page_too(tmp_path):
+    h, n = with_parent_page()
+    rows, columns, fill = R.build_rows(h, "blind", node_ids=["n00022"])
+    path = R.write_sheet(tmp_path / "s.csv", rows, columns, fill)
+    row = R.read_sheet(path)[0]
+    hashed, n_parents, n_pages = R.sheet_layout(row)
+    k = next(i for i in range(1, n_pages + 1) if row[f"page_{i}_url"] == PARENT_URL)
+    row["verdict"] = "accept"
+    row.update({f"url_checked_{i}": "yes" for i in range(1, n_pages + 1) if row[f"page_{i}_url"] and i != k})
+    v, problems = R.verdict_of(row, hashed, n_parents, n_pages)
+    assert v is None and len(problems) == 1 and "yes" in problems[0]
+    row[f"url_checked_{k}"] = "yes"
+    v, problems = R.verdict_of(row, hashed, n_parents, n_pages)
+    assert problems == [] and any(p["url"] == PARENT_URL and p["checked"] == "yes" for p in v["url_checked"])

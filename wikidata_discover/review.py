@@ -16,6 +16,9 @@ Two passes:
 Columns to fill: `verdict` (accept, reject, fix), `url_checked_<k>` (yes or no, one per page
 on the row), one `fix_<field>` column for each value a reviewer can correct, and `notes`.
 
+The pages on a row are the unit's page, the own page of each parent link when one was saved
+(Anya, 2026-12-18), and the country's page. `page_<k>_fact` names what each page must show.
+
 - accept: every page on the row has `url_checked` yes, and no `fix_` column is filled.
 - fix: one `fix_` column or more, and yes or no for every page. A corrected country needs
   `fix_country_source`, and a corrected parent link (target, QID, rank, qualifiers) needs
@@ -101,23 +104,49 @@ def _candidates_text(cands: Sequence[dict]) -> str:
     return "; ".join(out)
 
 
+def parent_page(node: dict, parent_id: str) -> Optional[dict]:
+    """The saved page for one parent link (evidence fact "parent link" of that parent), or None.
+    Only a page that loaded (outcome ok) counts, because the export cites only such a page and
+    uses the unit's page otherwise (`exporter.reference_for`). Pure."""
+    for e in node.get("evidence") or []:
+        if (e.get("fact") == "parent link" and e.get("parent_id") == parent_id and e.get("outcome") == "ok"
+                and (e.get("url") or "").startswith(("http://", "https://"))):
+            return e
+    return None
+
+
 def pages_of(node: dict) -> List[dict]:
     """The evidence pages a reviewer must open for this row: the unit's source page (which
-    also supports each parent link), and the country's source page when it is a URL. Pure."""
-    pages, seen = [], set()
+    also supports each parent link without its own page), the own page of each parent link,
+    and the country's source page when it is a URL. A page that supports several facts is
+    listed once, and a parent's page names every fact it supports. Pure."""
+    pages: List[dict] = []
+    by_url: Dict[str, dict] = {}
+
+    def add(fact: str, url: str, saved: str) -> None:
+        if url not in by_url:
+            by_url[url] = {"fact": fact, "url": url, "saved": saved}
+            pages.append(by_url[url])
+        elif by_url[url]["fact"].startswith("parent ") or fact.startswith("parent "):
+            by_url[url]["fact"] += f", {fact}"
+
+    own = [(k, p, parent_page(node, p["parent_id"])) for k, p in enumerate(conf.parents(node), 1)]
     unit = conf.unit_evidence(node)
     unit_url = (unit or {}).get("url") or node.get("source_url") or ""
     if unit_url:
-        pages.append({"fact": "unit, parent links", "url": unit_url,
-                      "saved": (unit or {}).get("outcome") or "not saved"})
-        seen.add(unit_url)
+        rest = [k for k, _, e in own if e is None]
+        fact = ("unit, parent links" if len(rest) == len(own) else
+                ", ".join(["unit"] + [f"parent {k} link" for k in rest]))
+        add(fact, unit_url, (unit or {}).get("outcome") or "not saved")
+    for k, p, e in own:
+        if e is not None:
+            add(f"parent {k} link ({p['name'] or p['qid'] or p['parent_id']})", e["url"], "ok")
     for e in node.get("evidence") or []:
-        if e.get("fact") == "country" and e.get("url") and e["url"] not in seen:
-            pages.append({"fact": "country", "url": e["url"], "saved": e.get("outcome") or ""})
-            seen.add(e["url"])
+        if e.get("fact") == "country" and e.get("url"):
+            add("country", e["url"], e.get("outcome") or "")
     country_src = ((node.get("country") or {}).get("source") or "")
-    if country_src.startswith(("http://", "https://")) and country_src not in seen:
-        pages.append({"fact": "country", "url": country_src, "saved": "not saved"})
+    if country_src.startswith(("http://", "https://")) and country_src not in by_url:
+        add("country", country_src, "not saved")
     return pages
 
 
@@ -143,7 +172,7 @@ def shown_row(node: dict, hierarchy: dict, n_parents: int, n_pages: int) -> Dict
         row[f"parent_{k}_p749"] = p["p749"] if p else ""
         row[f"parent_{k}_rank"] = p["rank"] if p else ""
         row[f"parent_{k}_qualifiers"] = _text(p["qualifiers"]) if p else ""
-        row[f"parent_{k}_source"] = unit_page if p else ""
+        row[f"parent_{k}_source"] = ((parent_page(node, p["parent_id"]) or {}).get("url") or unit_page) if p else ""
     row["flags"] = _text(node.get("flags"))
     pages = pages_of(node)
     for k in range(1, n_pages + 1):
@@ -284,6 +313,7 @@ def nodes_under(hierarchy: dict, parents: Iterable[str]) -> List[str]:
 README_LINES = [
     "How to review (week 7). One row is one unit. Read every value on the row.",
     "1. Open each page in the page_<k>_url columns. Write yes or no in url_checked_<k>: yes means the page opens and supports its fact.",
+    "   page_<k>_fact names the fact. A parent link with its own page has its own url_checked column: check that the page ties the unit to that parent.",
     "2. Write accept, reject, or fix in the verdict column.",
     "3. accept: every page is yes, and the fix_ columns stay empty.",
     "4. fix: write the right value in the fix_ column of each wrong value. Write yes or no for every page.",
