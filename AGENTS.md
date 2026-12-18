@@ -1026,6 +1026,16 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   `results/runs/review_20261211/pilot_v3_r4/`; not uploaded and not sent, until Panos answers. Limits: the 3
   A1 rows come from universities outside the 12, and 2 of their items have an older name (William Paterson,
   West Texas A&M). The worktree needs `WD_BOT_USERAGENT` (from `.env`) for the Wikidata reads.
+- Pilot 3 screening test (2026-12-18, `annotation_screening.py`): 10 rows, units never in r4, seed 20261219.
+  5 gold rows (Q1 yes, Q1 no, Q2 yes, Q2 no, Q3 found), pass with 4 of 5. `score` refuses until a person
+  fills `confirmed_by` for each gold row in `internal/screening_key.csv`. Built locally in
+  `results/runs/review_20261211/screening/`.
+- Pilot 3 web form (2026-12-18, `annotation_form.py`, rules in its docstring): Flask, one row per screen,
+  Prolific ids or a Time Etc `annotator` id, time per row (server and visible time), completion codes from
+  `FORM_CODE_SCREENING` / `FORM_CODE_MAIN`, answers only appended (local JSONL or one bucket object per
+  record), `export` for the Excel backup. It never loads an answer key and stores no IP address. Local only
+  (`serve` binds 127.0.0.1). The Cloud Run steps and the two permissions Panos must grant are in
+  `docs/PILOT3_FORM_PERMISSIONS.md`.
 - Review proposals list (2026-12-18): `review_proposals` writes to `results/review_proposals/` (not
   `results/review/`, which Shuo's review code ignores and uses for its sheets). `--upload LABEL` copies
   the list to `gs://academiabot/review_proposals/<LABEL>/`, and `upload-filled FILE --reviewer NAME`
