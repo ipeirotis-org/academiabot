@@ -1132,6 +1132,14 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   changes; the id register learns a new name at the next `discover` run, not here. It writes
   `results/hierarchy/<QID>.json` and, with the old file, `runs/apply-fixes-<time>/hierarchy/` in the
   bucket. No `nodes` rows are written.
+- Week 9 `ingest_qids` (2026-12-18): after a person uploads a school file, `python -m
+  wikidata_discover.ingest_qids find HIERARCHY.json MANIFEST.csv` looks up each created unit (English
+  label and P749 to its parent, SPARQL read only) and writes `ingest_candidates.csv` (qid filled only
+  when exactly one item fits). A person writes yes in `confirm` and a name in `confirmed_by`; `apply
+  HIERARCHY.json CSV` then records the QIDs in the hierarchy file and the id register (generation-match
+  write), reads P749 again for the unit and its children, and recomputes alignment and versions. A child
+  that was pending becomes orphan or linked; a new child gets the parent QID and can be exported after a
+  new accept. No other node changes.
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
