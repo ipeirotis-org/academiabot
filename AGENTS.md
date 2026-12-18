@@ -1123,6 +1123,13 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   code came in by a merge of `claude/shuo-week8` (PR 32 was closed without a merge), with his okay.
   The real export waits on Panos: `review_protocol.json` (Shuo's draft) counts accepts from shuo
   and panos only.
+- Exporter general pages (2026-12-18): a home page that 5 or more units of the file cite
+  (`GENERAL_PAGE_MIN_NODES`; NYU: `allnyu.nyu.edu/` 21 units, `tisch.nyu.edu/` 14) gives way to the unit's
+  own saved page (an ok page of the same node on its own website host). A page saved for another node
+  never counts: the reviewer did not see it on that row, and `preupload` refuses it. Lines that still cite
+  a general page get a `reference_note` in the manifest and are counted in `general_page_references`.
+  NYU fake-accept preview: level 1, 15 of 18 lines (allnyu); level 2, 29 of 525 (tisch home page).
+  No NYU school has an own page that loaded, so the fix is a new fetch of each school's website.
 - Week 9 `apply_fixes` (2026-12-18): `python -m wikidata_discover.apply_fixes HIERARCHY.json [--local
   reviews.jsonl] [--no-realign] [--dry-run]` applies each reviewer's latest "fix" on a unit's current
   version (rules in the module docstring). Pages named in a fix are fetched and saved; a node without a

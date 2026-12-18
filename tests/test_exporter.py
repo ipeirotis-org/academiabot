@@ -291,3 +291,58 @@ def test_cli_refuses_without_a_protocol_file_and_writes_nothing(tmp_path):
     out = tmp_path / "out"
     assert X.main(args + ["--level", "1", "--out", str(out)]) == 1
     assert not out.exists()
+
+
+# ── general pages (2026-12-18) ──────────────────────────────────────────
+
+def _ev(fact, url, eid, parent_id=None, outcome="ok"):
+    e = {"fact": fact, "url": url, "evidence_id": eid, "outcome": outcome, "fetched_at": "2026-12-11T10:00:00Z"}
+    if parent_id:
+        e["parent_id"] = parent_id
+    return e
+
+
+def _general_file(n_shared=5):
+    nodes = [{"node_id": f"n{i:05d}", "website": f"https://s{i}.example.edu",
+              "evidence": [_ev("unit", "https://all.example.edu/", f"e{i}")]} for i in range(n_shared)]
+    nodes[0]["evidence"].append(_ev("country", "https://s0.example.edu/about/where", "c0"))
+    nodes[1]["evidence"].append(_ev("country", "https://other.example.org/page", "c1"))
+    return {"nodes": nodes}
+
+
+def test_a_home_page_that_many_units_cite_is_general_and_a_listing_page_is_not():
+    h = _general_file()
+    h["nodes"][2]["evidence"].append(_ev("unit", "https://med.example.edu/departments", "x"))
+    for n in h["nodes"][3:]:
+        n["evidence"].append(_ev("unit", "https://med.example.edu/departments", "x"))
+    assert X.general_pages(h) == {"https://all.example.edu/": 5}
+    assert X.general_pages(_general_file(4)) == {}
+    assert X.is_home_page("https://a.edu") and not X.is_home_page("https://a.edu/?q=1")
+
+
+def test_the_units_own_page_replaces_a_general_page_and_never_a_foreign_one():
+    h = _general_file()
+    g = X.general_pages(h)
+    own = X.reference_for(h["nodes"][0], "P749", "root", g)
+    assert own["url"] == "https://s0.example.edu/about/where"          # own website host
+    other = X.reference_for(h["nodes"][1], "P749", "root", g)
+    assert other["url"] == "https://all.example.edu/"                   # other.example.org is not its site
+    assert "general page" in X.reference_note(other, g) and X.reference_note(own, g) == ""
+    assert X.reference_for(h["nodes"][1], "P749", "root")["url"] == "https://all.example.edu/"   # no general map
+
+
+def test_the_manifest_lists_statements_that_still_cite_a_general_page(monkeypatch):
+    h = _general_file()
+    for n in h["nodes"]:
+        n.update(alignment="orphan", qid=f"Q{100 + int(n['node_id'][1:])}", level=1, in_scope="yes",
+                 parent_ids=["root"],
+                 parent_links=[{"parent_id": "root", "parent_qid": "Q1", "p749": "missing"}])
+    h["university_qid"] = "Q1"
+    monkeypatch.setattr(X.proto, "authorization", lambda node, reviews, protocol: (True, ["r1"], ""))
+    monkeypatch.setattr(X.conf, "reviewable_nodes", lambda hh: hh["nodes"])
+    text, manifest = X.build(h, [], PROTOCOL, level=1)
+    rows = [r for r in manifest if r["status"] == "statement"]
+    assert len(rows) == 5
+    noted = [r["node_id"] for r in rows if r["reference_note"]]
+    assert noted == ["n00001", "n00002", "n00003", "n00004"]
+    assert "s0.example.edu/about/where" in text.splitlines()[0]

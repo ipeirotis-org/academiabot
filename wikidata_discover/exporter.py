@@ -27,6 +27,14 @@ reference in QuickStatements. The fetch date comes from the `evidence` table: th
 the pre-upload check reads that copy. `fetched_at` is not part of `node_version`, so the copy
 has the same versions as the file the reviewers saw.
 
+General pages: a home page (no path) that GENERAL_PAGE_MIN_NODES or more units of the file cite
+(allnyu.nyu.edu cites 21 NYU schools) shows that a unit exists, not where it sits. When a
+statement's reference would be such a page, the unit's own saved page is cited instead: an ok
+page of the same node on the unit's own website host (NYU Abu Dhabi: nyuad.nyu.edu). A page
+saved for another node never counts, because the reviewer did not see it on this unit's row.
+Every statement that still cites a general page is listed in the manifest column
+`reference_note`, so a person can check those first.
+
 P31: only the classes in EXPORT_P31 are written. AGENTS.md's data model lists classes that are
 wrong on Wikidata (Q31855 is "research institute", Q1183543 "device", Q1664727 a religious
 institute, Q4830453 "business"; checked 2026-12-18), so every type except department waits on
@@ -50,6 +58,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
+from urllib.parse import urlsplit
 
 from wikidata_discover import config
 from wikidata_discover import protocol as proto
@@ -62,7 +71,8 @@ console = config.console
 EXPORT_P31: Dict[str, str] = {"department": "Q2467461"}
 
 MANIFEST_COLUMNS = ["line", "statement", "node_id", "node_version", "review_ids", "status", "reason",
-                    "fact", "evidence_id", "reference_url", "retrieved"]
+                    "fact", "evidence_id", "reference_url", "retrieved", "reference_note"]
+GENERAL_PAGE_MIN_NODES = 5
 EXPORT_DIR = config.RESULTS_DIR / "export"
 _BAD = re.compile(r'["|\t\r\n]')
 
@@ -87,31 +97,79 @@ def qs_date(fetched_at) -> Optional[str]:
     return f"+{day}T00:00:00Z/11"
 
 
+def _citable(e: dict) -> bool:
+    url = e.get("url") or ""
+    return (e.get("outcome") == "ok" and url.startswith(("http://", "https://")) and not _BAD.search(url)
+            and bool(qs_date(e.get("fetched_at"))))
+
+
 def page(node: dict, fact: str, parent_id: Optional[str] = None) -> Optional[dict]:
     """The saved page for one fact that a reference may cite: outcome ok, a public http(s)
     URL, and a fetch date. For a parent link, only the page of that parent. Pure."""
     for e in node.get("evidence") or []:
-        if e.get("fact") != fact or e.get("outcome") != "ok":
+        if e.get("fact") != fact:
             continue
         if fact == "parent link" and e.get("parent_id") != parent_id:
             continue
-        url = e.get("url") or ""
-        if url.startswith(("http://", "https://")) and not _BAD.search(url) and qs_date(e.get("fetched_at")):
+        if _citable(e):
             return e
     return None
 
 
-def reference_for(node: dict, prop: str, parent_id: Optional[str] = None) -> Optional[dict]:
-    """The evidence entry a statement cites, with the fact it was saved for. Pure."""
+def _host(url: str) -> str:
+    h = (urlsplit(url or "").hostname or "").lower()
+    return h[4:] if h.startswith("www.") else h
+
+
+def is_home_page(url: str) -> bool:
+    parts = urlsplit(url or "")
+    return parts.path in ("", "/") and not parts.query
+
+
+def general_pages(hierarchy: dict, min_nodes: int = GENERAL_PAGE_MIN_NODES) -> Dict[str, int]:
+    """Home pages that min_nodes or more nodes of the file saved (outcome ok): url -> nodes. Pure."""
+    count: Dict[str, int] = {}
+    for n in hierarchy.get("nodes") or []:
+        for url in {e.get("url") for e in n.get("evidence") or [] if e.get("outcome") == "ok" and e.get("url")}:
+            count[url] = count.get(url, 0) + 1
+    return {u: c for u, c in count.items() if c >= min_nodes and is_home_page(u)}
+
+
+def own_page(node: dict, general: Dict[str, int]) -> Optional[dict]:
+    """An ok saved page of this node on its own website host (or a subdomain of it), and not a
+    general page. Pure."""
+    host = _host(node.get("website") or "")
+    if not host:
+        return None
+    for e in node.get("evidence") or []:
+        h = _host(e.get("url") or "")
+        if _citable(e) and e.get("url") not in general and (h == host or h.endswith("." + host)):
+            return e
+    return None
+
+
+def reference_for(node: dict, prop: str, parent_id: Optional[str] = None,
+                  general: Optional[Dict[str, int]] = None) -> Optional[dict]:
+    """The evidence entry a statement cites, with the fact it was saved for. A general page
+    gives way to the unit's own saved page when there is one. Pure."""
+    e = None
     if prop == "P749":
         e = page(node, "parent link", parent_id)
-        if e:
-            return e
     if prop == "P17":
         e = page(node, "country")
-        if e:
-            return e
-    return page(node, "unit")
+    e = e or page(node, "unit")
+    if e is not None and general and e.get("url") in general:
+        return own_page(node, general) or e
+    return e
+
+
+def reference_note(ref: Optional[dict], general: Dict[str, int]) -> str:
+    """The manifest note for a statement that still cites a general page. Pure."""
+    url = (ref or {}).get("url")
+    if url not in general:
+        return ""
+    return (f"general page: {url} is a home page that {general[url]} units of this file cite; "
+            f"the unit has no own saved page. Check this reference first")
 
 
 def statement(subject: str, prop: str, value: str, ref: Optional[dict] = None) -> str:
@@ -133,9 +191,12 @@ def parent_qid(link: dict, hierarchy: dict) -> Optional[str]:
     return q or None
 
 
-def plan_node(node: dict, hierarchy: dict, reviews: Sequence[dict], protocol: dict) -> dict:
+def plan_node(node: dict, hierarchy: dict, reviews: Sequence[dict], protocol: dict,
+              general: Optional[Dict[str, int]] = None) -> dict:
     """What the export does with one node: {"status", "reason", "lines": [(text, ref or None)],
     "review_ids", "hand_edits": [reason]}. Pure."""
+    if general is None:
+        general = general_pages(hierarchy)
     out = {"status": "left_out", "reason": "", "lines": [], "review_ids": [], "hand_edits": []}
     al = node.get("alignment")
     if al == "linked":
@@ -174,7 +235,7 @@ def plan_node(node: dict, hierarchy: dict, reviews: Sequence[dict], protocol: di
             missing.append(f"a country QID (country {(node.get('country') or {}).get('label')!r})")
         if not links:
             missing.append("a parent")
-        unit_ref = reference_for(node, "P31")
+        unit_ref = reference_for(node, "P31", general=general)
         if unit_ref is None:
             missing.append("a saved page of the unit (outcome ok, with a fetch date) for the references")
         if missing:
@@ -183,9 +244,9 @@ def plan_node(node: dict, hierarchy: dict, reviews: Sequence[dict], protocol: di
         lines += [(f'LAST|Aen|"{a}"', None) for a in node.get("aliases") or [] if _text_ok(a)]
         lines.append((statement("LAST", "P31", p31, unit_ref), unit_ref))
         for link in links:
-            ref = reference_for(node, "P749", link.get("parent_id"))
+            ref = reference_for(node, "P749", link.get("parent_id"), general)
             lines.append((statement("LAST", "P749", parent_qid(link, hierarchy), ref), ref))
-        ref = reference_for(node, "P17")
+        ref = reference_for(node, "P17", general=general)
         lines.append((statement("LAST", "P17", country, ref), ref))
         website = node.get("website") or ""
         if website.startswith(("http://", "https://")) and _text_ok(website):
@@ -195,7 +256,7 @@ def plan_node(node: dict, hierarchy: dict, reviews: Sequence[dict], protocol: di
         for link in links:
             state = link.get("p749")
             if state == "missing":
-                ref = reference_for(node, "P749", link.get("parent_id"))
+                ref = reference_for(node, "P749", link.get("parent_id"), general)
                 if ref is None:
                     missing.append(f"a saved page for the P749 to {parent_qid(link, hierarchy)}")
                     continue
@@ -229,8 +290,9 @@ def build(hierarchy: dict, reviews: Sequence[dict], protocol: dict, level: int =
     proto.validate(protocol)
     text_lines: List[str] = []
     manifest: List[dict] = []
+    general = general_pages(hierarchy)
     for node in level_nodes(hierarchy, level, under):
-        plan = plan_node(node, hierarchy, reviews, protocol)
+        plan = plan_node(node, hierarchy, reviews, protocol, general)
         version = conf.current_version(node)
         base = {"node_id": node["node_id"], "node_version": version, "review_ids": ";".join(plan["review_ids"])}
         if plan["status"] != "statement":
@@ -244,7 +306,8 @@ def build(hierarchy: dict, reviews: Sequence[dict], protocol: dict, level: int =
                              "reason": "accepted", "fact": (ref or {}).get("fact", ""),
                              "evidence_id": (ref or {}).get("evidence_id", ""),
                              "reference_url": (ref or {}).get("url", ""),
-                             "retrieved": qs_date((ref or {}).get("fetched_at")) or "" if ref else ""})
+                             "retrieved": qs_date((ref or {}).get("fetched_at")) or "" if ref else "",
+                             "reference_note": reference_note(ref, general)})
         for h in plan["hand_edits"]:
             manifest.append({**base, "line": "", "statement": "", "status": "left_out", "reason": h})
     return ("\n".join(text_lines) + "\n" if text_lines else ""), manifest
@@ -348,10 +411,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             "left_out": len({r["node_id"] for r in manifest if r["status"] == "left_out" and not r["line"]
                              and r["reason"] and not r["reason"].startswith("hand edit")}),
             "hand_edits": sum(1 for r in manifest if r["reason"].startswith("hand edit")),
+            "general_page_references": sum(1 for r in manifest if r.get("reference_note")),
             "written": datetime.now(timezone.utc).isoformat()}
     (out / "export_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     console.print(json.dumps({k: meta[k] for k in ("lines", "units", "exported_units", "linked", "left_out",
-                                                   "hand_edits")}))
+                                                   "hand_edits", "general_page_references")}))
     console.print(f"Wrote {out}. Preview it in QuickStatements; do not run it. Check it first with:\n"
                   f"  python -m wikidata_discover.preupload {out / (stem + '.qs')} {out / (stem + '_manifest.csv')} "
                   f"{out / 'export_input.json'}" + (f" --local {a.local}" if a.local else ""))
