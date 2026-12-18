@@ -8,14 +8,16 @@ internal/answers_internal.csv (`planted` yes, `planted_kind`, `graded_question`,
 
 - q1_sibling_parent: a real unit of the 12 files whose saved page names the unit and its own school.
   "Part of" shows a sibling school of the same university. Expected question 1: no.
-- q2_other_university_item: a real unit of the 12 files. Question 2 shows the Wikidata item of the
-  department with the same name at another of the 12 universities (an item our files link there).
-  Expected question 2: no.
+- q2_other_university_item: a real unit of the 12 files. Question 2 shows a Wikidata academic
+  department item (P31 Q2467461), for a unit typed department, with the same plain label ("Department of Chemistry") at another
+  university: the label names no university, only the description and the parent do, so the row
+  tests real attention. Each item is shown once. Expected question 2: no. (Until 2026-12-18 these
+  were items from the 12 files, whose labels name the other university: 479 of 486 do.)
 - q3_verified_no_item (3 rows): Caltech divisions, checked by hand on 2026-12-08 and searched again
   (read only) when the rows are built; the saved searches are in internal/plant_checks.json.
   Expected question 3: not found.
 - q3_known_item_shown_new (3 rows): units from Anya's reviewed A1 labels that have a Wikidata item,
-  shown as if the pipeline found none, one per university, units of the 12 universities first; the
+  shown as if the pipeline found none, typed College, School, or Graduate School, one per university, units of the 12 universities first; the
   page must load now and name the unit, and the item must still have a label. Expected question 3:
   found, with that QID.
 
@@ -58,6 +60,7 @@ WANT = {"q1_sibling_parent": 6, "q2_other_university_item": 6, "q3_verified_no_i
 EXTRA_COLUMNS = ["r2_item_id", "planted", "graded_question", "expected_answer", "expected_qid", "plant_source"]
 INTERNAL_COLUMNS = V.INTERNAL_COLUMNS + EXTRA_COLUMNS
 CALTECH = "Q161562"
+A1_TYPES = {"college", "school", "graduate school"}   # campuses, divisions, affiliates are held or out
 
 
 # ── names (pure) ─────────────────────────────────────────────────────────
@@ -109,23 +112,44 @@ def q1_candidates(docs: List[dict], free: List[dict]) -> List[dict]:
     return out
 
 
-def q2_candidates(docs: List[dict], free: List[dict]) -> List[dict]:
-    """Confident units with a same-named department at another of the 12 universities that our
-    files link to a Wikidata item. Pure."""
-    items: Dict[str, List[Tuple[str, str, str]]] = defaultdict(list)
-    for d in docs:
-        for n in d["nodes"]:
-            if n.get("qid") and n.get("alignment") in ("linked", "orphan") and n.get("unit_type") == "department":
-                items[core(n["name"])].append((d["university_qid"], n["qid"], d.get("university_label") or ""))
+UNIVERSITY_WORDS = re.compile(r"universit|college|institute|school|\bMIT\b|\bUT\b|\bUC\b|\bCUNY\b|\bNYU\b|Caltech|"
+                              r"Stanford|Berkeley|Columbia|Chicago|Howard|Michigan|Texas|Austin|Missouri", re.I)
+
+
+def names_a_university(label: str) -> bool:
+    """True when an item label names a university or a school (so it gives the answer away). Pure."""
+    return bool(UNIVERSITY_WORDS.search(label or ""))
+
+
+def plain_label(core_name: str) -> str:
+    """The label a plain department item has: "Department of Curriculum and Instruction". Pure."""
+    small = {"and", "of", "the", "in", "for", "on"}
+    return "Department of " + " ".join(w if w in small else w.capitalize() for w in core_name.split())
+
+
+def q2_candidates(docs: List[dict], free: List[dict], items: List[dict]) -> List[dict]:
+    """Confident units with a Wikidata department item of the same name whose label names no
+    university, while its description and parent name another one. items: rows of
+    same_name_items (item, label, desc, parent, parentLabel). Pure."""
+    labels = {d["university_qid"]: (d.get("university_label") or "").lower() for d in docs}
+    types = {(d["university_qid"], n["node_id"]): n.get("unit_type") for d in docs for n in d["nodes"]}
+    by_core: Dict[str, List[dict]] = defaultdict(list)
+    for it in items:
+        if it.get("desc") and it.get("parentLabel") and not names_a_university(it["label"]):
+            by_core[core(it["label"])].append(it)
     out = []
     for r in free:
-        if r["stratum"] != "confident":
+        if r["stratum"] != "confident" or types.get((r["university_qid"], r["node_id"])) != "department":
             continue
-        other = sorted({x for x in items.get(core(r["unit_name"]), [])
-                        if x[0] != r["university_qid"] and x[1] != r["pipeline_qid"]})
+        own = labels.get(r["university_qid"], "")
+        other = sorted((it for it in by_core.get(core(r["unit_name"]), [])
+                        if own not in it["parentLabel"].lower() and own not in it["desc"].lower()),
+                       key=lambda it: (it["item"], it["parentLabel"]))
         if other:
-            out.append({**r, "kind": "q2_other_university_item", "shown_qid": other[0][1],
-                        "plant_source": f"item of the same-named department at {other[0][2]} ({other[0][0]})"})
+            it = other[0]
+            out.append({**r, "kind": "q2_other_university_item", "shown_qid": it["item"].rsplit("/", 1)[-1],
+                        "plant_source": f"same-named department item of {it['parentLabel']}; the label names no "
+                                        f"university, the description does ({it['desc'][:80]})"})
     return out
 
 
@@ -147,6 +171,8 @@ def q3_a1(a1_rows: List[dict], twelve: set) -> List[dict]:
     for x in a1_rows:
         q = (x.get("my_qid") or "").strip()
         if not re.fullmatch(r"Q\d+", q) or (x.get("notes") or "").strip() or (x.get("second_qid") or "").strip():
+            continue
+        if (x.get("unit_type") or "").strip().lower() not in A1_TYPES:
             continue
         url = (x.get("website_or_source_url") or "").strip()
         if not url.startswith(("http://", "https://")):
@@ -277,6 +303,25 @@ def fetch_pages(urls: List[str], folder: Path) -> Dict[str, dict]:
     return out
 
 
+def same_name_items(cores: List[str], folder: Path) -> List[dict]:
+    """Read only: academic department items (P31 Q2467461) labelled "Department of <name>" for
+    each core name, with description and parent (P749 or P361). Saved in folder/items.json."""
+    from wikidata_discover import sparql_helpers
+    rows = []
+    for i in range(0, len(cores), 40):
+        vals = " ".join(json.dumps(plain_label(c)) + "@en" for c in cores[i:i + 40])
+        q = ("SELECT ?item ?label ?desc ?parent ?parentLabel WHERE { VALUES ?label { " + vals + " } "
+             "?item rdfs:label ?label; wdt:P31 wd:Q2467461. "
+             "OPTIONAL { ?item schema:description ?desc FILTER(LANG(?desc) = \"en\") } "
+             "OPTIONAL { ?item wdt:P749|wdt:P361 ?parent. ?parent rdfs:label ?parentLabel "
+             "FILTER(LANG(?parentLabel) = \"en\") } }")
+        for b in sparql_helpers.execute_sparql_bindings(q):
+            rows.append({k: b.get(k, {}).get("value", "") for k in ("item", "label", "desc", "parent", "parentLabel")})
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "items.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1))
+    return rows
+
+
 def caltech_searches(names: List[str], folder: Path) -> Dict[str, List[dict]]:
     """Read-only full-text and prefix searches for each division, as alignment runs them."""
     from wikidata_discover import alignment, sparql_helpers
@@ -302,11 +347,12 @@ def caltech_hit(name: str, hits: List[dict]) -> List[dict]:
 
 
 def build(r2: Path, files: List[str], proposals: Path, a1_csv: Path, seed: int, out: Path,
-          load=None, pages_fn=None, labels_fn=None, fetch_fn=None, search_fn=None) -> dict:
+          load=None, pages_fn=None, labels_fn=None, fetch_fn=None, search_fn=None, items_fn=None) -> dict:
     from wikidata_discover.review_proposals import load_json, read_csv
     load = load or load_json
     pages_fn, labels_fn = pages_fn or V.saved_pages, labels_fn or V.wikidata_labels
     fetch_fn, search_fn = fetch_fn or fetch_pages, search_fn or caltech_searches
+    items_fn = items_fn or same_name_items
     real_sheet = read_csv(r2 / "annotation_sheet.csv")
     real_internal = read_csv(r2 / "internal" / "answers_internal.csv")
     docs = [load(f) for f in files]
@@ -341,11 +387,18 @@ def build(r2: Path, files: List[str], proposals: Path, a1_csv: Path, seed: int, 
     q1 = take(c1, WANT["q1_sibling_parent"], rng, ok1, taken, totals=totals)
 
     # q2: a saved page that names the unit (so question 1 reads like any row).
-    c2 = q2_candidates(docs, free)
+    cores = sorted({core(r["unit_name"]) for r in free if r["stratum"] == "confident" and 2 < len(core(r["unit_name"])) < 60})
+    items = items_fn(cores, out / "internal" / "q2_items")
+    c2 = q2_candidates(docs, free, items)
     texts2 = pages_fn([r["evidence_id"] for r in c2])
+    shown_items: set = set()
     def ok2(r):
         page = texts2.get(r["evidence_id"]) or {}
-        return r if page.get("outcome") in (None, "", "ok") and mentions(page.get("text") or "", r["unit_name"]) else None
+        if r["shown_qid"] in shown_items or page.get("outcome") not in (None, "", "ok") \
+                or not mentions(page.get("text") or "", r["unit_name"]):
+            return None
+        shown_items.add(r["shown_qid"])
+        return r
     q2 = take(c2, WANT["q2_other_university_item"], rng, ok2, taken, totals=totals)
 
     texts.update(pages_fn([r["evidence_id"] for r in q3v]))

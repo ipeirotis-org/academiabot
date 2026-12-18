@@ -38,12 +38,28 @@ def test_q1_shows_only_a_sibling_school_that_cannot_hold_the_unit():
     assert R.q1_candidates([d], [free_row("Q1", "n5", "Department of History", stratum="uncertain")]) == []
 
 
-def test_q2_shows_the_item_of_a_same_named_department_elsewhere():
-    a = doc("Q1", [node("n1", "Department of Physics", "department", 2, qid="Q100", alignment="linked")], "Alpha U")
-    b = doc("Q2", [node("n1", "Physics", "department", 2)])
-    c = R.q2_candidates([a, b], [free_row("Q2", "n1", "Physics"), free_row("Q1", "n1", "Department of Physics", qid="Q100")])
-    assert [(x["university_qid"], x["shown_qid"]) for x in c] == [("Q2", "Q100")]   # never its own item
-    assert "Alpha U" in c[0]["plant_source"]
+def test_q2_shows_a_plain_labelled_item_of_another_university():
+    a = doc("Q1", [node("n1", "Physics", "department", 2)], "Alpha University")
+    items = [{"item": "http://www.wikidata.org/entity/Q10", "label": "Alpha University Department of Physics",
+              "desc": "x", "parent": "p", "parentLabel": "Beta University"},
+             {"item": "http://www.wikidata.org/entity/Q11", "label": "Department of Physics",
+              "desc": "academic department of Alpha University", "parent": "p", "parentLabel": "Alpha University"},
+             {"item": "http://www.wikidata.org/entity/Q12", "label": "Department of Physics",
+              "desc": "", "parent": "p", "parentLabel": "Gamma University"},
+             {"item": "http://www.wikidata.org/entity/Q13", "label": "Department of Physics",
+              "desc": "academic department of Delta University", "parent": "p", "parentLabel": "Delta University"}]
+    c = R.q2_candidates([a], [free_row("Q1", "n1", "Physics")], items)
+    # Q10 names a university in its label, Q11 is the unit's own university, Q12 has no description
+    assert [x["shown_qid"] for x in c] == ["Q13"] and "Delta University" in c[0]["plant_source"]
+    assert R.q2_candidates([a], [free_row("Q1", "n1", "Physics", stratum="uncertain")], items) == []
+    school = doc("Q1", [node("n1", "School of Physics", "school", 1)], "Alpha University")
+    assert R.q2_candidates([school], [free_row("Q1", "n1", "School of Physics")], items) == []
+
+
+def test_plain_labels_and_university_words():
+    assert R.plain_label("curriculum and instruction") == "Department of Curriculum and Instruction"
+    assert R.names_a_university("University of Michigan Department of Statistics")
+    assert R.names_a_university("MIT Anthropology") and not R.names_a_university("Department of Statistics")
 
 
 def test_q3_caltech_takes_only_new_level_1_divisions():
@@ -62,13 +78,14 @@ def test_caltech_hit_needs_the_field_and_caltech():
 
 def test_q3_a1_keeps_clear_labels_and_the_12_universities_first():
     rows = [{"item_id": "A1-001", "unit_name": "X", "university": "U", "university_qid": "Q9", "my_qid": "Q5",
-             "second_qid": "", "notes": "", "website_or_source_url": "https://x.edu"},
+             "second_qid": "", "notes": "", "website_or_source_url": "https://x.edu", "unit_type": "College"},
             {"item_id": "A1-002", "unit_name": "Y", "university": "V", "university_qid": "Q1", "my_qid": "Q6",
-             "second_qid": "", "notes": "", "website_or_source_url": "https://y.edu"},
+             "second_qid": "", "notes": "", "website_or_source_url": "https://y.edu", "unit_type": "School"},
             {"item_id": "A1-003", "unit_name": "Z", "university": "V", "university_qid": "Q1", "my_qid": "none",
              "second_qid": "", "notes": "", "website_or_source_url": "https://z.edu"},
             {"item_id": "A1-004", "unit_name": "W", "university": "V", "university_qid": "Q1", "my_qid": "Q7",
              "second_qid": "", "notes": "unsure", "website_or_source_url": "https://w.edu"}]
+    rows.append({**rows[0], "item_id": "A1-005", "unit_type": "Division"})
     got = R.q3_a1(rows, {"Q1"})
     assert [(r["node_id"], r["expected_qid"]) for r in got] == [("A1-002", "Q6"), ("A1-001", "Q5")]
 
