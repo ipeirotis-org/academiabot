@@ -60,6 +60,8 @@ WANT = {"q1_sibling_parent": 6, "q2_other_university_item": 6, "q3_verified_no_i
 EXTRA_COLUMNS = ["r2_item_id", "planted", "graded_question", "expected_answer", "expected_qid", "plant_source"]
 INTERNAL_COLUMNS = V.INTERNAL_COLUMNS + EXTRA_COLUMNS
 CALTECH = "Q161562"
+NOT_ACADEMIC = re.compile(r"bookstore|\bstore\b|\bshop\b|\boffice\b|librar|museum|clinic|hospital|"
+                          r"athletic|admission|bursar|registrar|housing|dining|alumni", re.I)
 A1_TYPES = {"college", "school", "graduate school"}   # campuses, divisions, affiliates are held or out
 
 
@@ -102,6 +104,8 @@ def q1_candidates(docs: List[dict], free: List[dict]) -> List[dict]:
         for s in d["nodes"]:
             if s.get("level") != 1 or s.get("unit_type") != "school" or s["node_id"] == p["node_id"]:
                 continue
+            if NOT_ACADEMIC.search(s["name"]):
+                continue            # a shop or office typed as a school (Howard's law bookstore)
             if _words(s["name"]) & _words(p["name"]):
                 continue            # "School of Engineering" against "Engineering School": too close
             if any(core(c["name"]) == unit_core for c in d["nodes"] if s["node_id"] in (c.get("parent_ids") or [])):

@@ -30,6 +30,7 @@ def test_q1_shows_only_a_sibling_school_that_cannot_hold_the_unit():
     d = doc("Q1", [node("n0", "U", "university", 0), node("n1", "School of Arts", "school", 1, ["n0"]),
                    node("n2", "School of Law", "school", 1, ["n0"]), node("n3", "Arts School", "school", 1, ["n0"]),
                    node("n4", "School of Medicine", "school", 1, ["n0"]),
+                   node("n7", "School of Law Official Bookstore", "school", 1, ["n0"]),
                    node("n5", "Department of History", "department", 2, ["n1"]),
                    node("n6", "History", "department", 2, ["n4"])])
     c = R.q1_candidates([d], [free_row("Q1", "n5", "Department of History")])
