@@ -628,3 +628,15 @@ def test_an_accept_needs_yes_for_the_parent_page_too(tmp_path):
     row[f"url_checked_{k}"] = "yes"
     v, problems = R.verdict_of(row, hashed, n_parents, n_pages)
     assert problems == [] and any(p["url"] == PARENT_URL and p["checked"] == "yes" for p in v["url_checked"])
+
+
+# ── duplicates on the sheet (rule of 2026-12-18) ────────────────────────
+
+def test_the_sheet_shows_the_duplicates_and_takes_a_corrected_list():
+    assert "wikidata_duplicates" in R.UNIT_FIELDS and "wikidata_duplicates" in R.FIXABLE_UNIT
+    assert any("An accept covers all of them" in line for line in R.README_LINES)
+    v, problems = removal(fix_wikidata_duplicates="Q1; Q2")
+    assert problems == [] and v["corrections"] == {"wikidata_duplicates": "Q1; Q2"}
+    assert removal(fix_wikidata_duplicates="none")[1] == []
+    v, problems = removal(fix_wikidata_duplicates="NYU London")
+    assert v is None and any("must be QIDs" in p for p in problems)

@@ -13,6 +13,8 @@ What each correction does (the `fix_` columns of Shuo's review sheet):
 - name: the new name; the old name becomes an alias. aliases: "; " separated, replaces the list.
 - unit_type, description, website: the new value.
 - qid: a QID, or "new" / "none" for no item.
+- wikidata_duplicates: the other items for the same unit ("; " separated QIDs), or "none". The
+  unit needs a QID. The list gets the unit's own QID first, as alignment writes it.
 - source_url: fetched and saved now; it replaces the unit's saved page (fact "unit").
 - country (a name or a QID) with country_source (a URL, fetched and saved as fact "country").
 - parent_<k> (the new parent: a node id, a QID, or the exact name of one node of the file),
@@ -146,6 +148,19 @@ def apply_corrections(node: dict, corrections: Dict[str, str], hierarchy: dict) 
         else:
             needs["problems"].append(f"fix_qid {v!r} is not a QID or 'new'")
         needs["relink"] = True
+    if "wikidata_duplicates" in c:
+        v = c["wikidata_duplicates"].strip()
+        dups = [] if v.lower() == "none" else [d.strip() for d in v.split(";") if d.strip() and d.strip() != n.get("qid")]
+        if not all(QID.match(d) for d in dups):
+            needs["problems"].append(f"fix_wikidata_duplicates {v!r} must be QIDs or none")
+        elif dups and not n.get("qid"):
+            needs["problems"].append("fix_wikidata_duplicates needs a unit with a QID (use fix_qid too)")
+        else:
+            n["wikidata_duplicates"] = [n["qid"]] + dups if dups else []
+            n["flags"] = [f for f in n.get("flags") or [] if not f.startswith("possible duplicate items on Wikidata")]
+            if dups:
+                n["flags"].append("possible duplicate items on Wikidata: " + ", ".join(n["wikidata_duplicates"])
+                                  + "; a person decides (never merged by us)")
     if "source_url" in c:
         n["source_url"] = c["source_url"]
         needs["fetch"].append(("unit", c["source_url"], None))

@@ -40,6 +40,15 @@ wrong on Wikidata (Q31855 is "research institute", Q1183543 "device", Q1664727 a
 institute, Q4830453 "business"; checked 2026-12-18), so every type except department and
 campus waits on Panos (campus type: Q209465, decided by Anya, approved by Panos, 2026-12-18). A new unit of such a type is left out with that reason.
 
+Duplicates (rule of 2026-12-18, docs/MODELING_RULES.md section 13): when a person accepted a unit
+whose row shows a second Wikidata item (`wikidata_duplicates`), the missing P749 goes to both
+items, with the same reference. The manifest gives each extra line the reason "duplicate of
+<the unit's QID>". The command reads the P749 of both items from Wikidata (read only) and keeps
+the answer in `export_input.json` (`p749_now`); an item that already has the right P749 is
+skipped. A linked unit can get lines for its duplicate only. A duplicate whose state was not read,
+that was merged (a redirect), or that is another unit of the file gets no line, and the manifest
+says why. Nothing is merged, and the pair stays in `wikidata_duplicates` for a person.
+
 A unit is exported whole or not at all: when one of its statements has no reference, the unit
 is left out, with the reason.
 
@@ -194,7 +203,66 @@ def parent_qid(link: dict, hierarchy: dict) -> Optional[str]:
     return q or None
 
 
+def duplicate_qids(node: dict) -> List[str]:
+    """The other Wikidata items of a unit that has a QID, as the review sheet shows them. Pure."""
+    if not node.get("qid"):
+        return []
+    return [q for q in dict.fromkeys(node.get("wikidata_duplicates") or []) if q and q != node["qid"]]
+
+
+def plan_duplicates(node: dict, hierarchy: dict, general: Dict[str, int]) -> Tuple[List[tuple], List[str]]:
+    """([(text, ref, reason)], notes) for the duplicates of an accepted unit. Pure."""
+    lines, notes = [], []
+    now = node.get("p749_now") or {}
+    others = {n.get("qid") for n in hierarchy.get("nodes") or [] if n.get("node_id") != node["node_id"]}
+    for dup in duplicate_qids(node):
+        tag = f"duplicate {dup} of {node['qid']}"
+        if dup in others:
+            notes.append(f"{tag}: no line, it is the item of another unit in this file")
+            continue
+        for link in node.get("parent_links") or []:
+            parent = parent_qid(link, hierarchy)
+            if not parent:
+                continue
+            state = (now.get(dup) or {}).get(parent)
+            if state == "present":
+                notes.append(f"{tag}: no line, it already has P749 {parent}")
+            elif state == "redirect":
+                notes.append(f"{tag}: no line, it was merged on Wikidata (a redirect)")
+            elif state != "missing":
+                notes.append(f"{tag}: no line, its P749 was not read from Wikidata")
+            else:
+                ref = reference_for(node, "P749", link.get("parent_id"), general)
+                if ref is None:
+                    notes.append(f"{tag}: no line, no saved page for the P749 to {parent}")
+                else:
+                    lines.append((statement(dup, "P749", parent, ref), ref, f"duplicate of {node['qid']}"))
+    return lines, notes
+
+
 def plan_node(node: dict, hierarchy: dict, reviews: Sequence[dict], protocol: dict,
+              general: Optional[Dict[str, int]] = None) -> dict:
+    """plan_unit, plus the lines and notes for the unit's duplicates: "dup_lines" and
+    "dup_notes". Only a linked or orphan unit that is accepted on its current version, so a
+    person saw both QIDs, gets duplicate lines. Pure."""
+    general = general_pages(hierarchy) if general is None else general
+    plan = {**plan_unit(node, hierarchy, reviews, protocol, general), "dup_lines": [], "dup_notes": []}
+    if node.get("alignment") not in ("linked", "orphan") or node.get("in_scope") not in (None, "yes") \
+            or not duplicate_qids(node):
+        return plan
+    ok, ids, why = proto.authorization(node, reviews, protocol)
+    if not ok:
+        plan["dup_notes"] = [f"duplicate {d} of {node['qid']}: no line, not confirmed ({why})" for d in duplicate_qids(node)]
+        return plan
+    plan["dup_lines"], plan["dup_notes"] = plan_duplicates(node, hierarchy, general)
+    if plan["dup_lines"]:
+        if plan["status"] != "statement":
+            plan["dup_notes"].insert(0, f"no line for the unit's own item {node['qid']}: {plan['reason']}")
+        plan.update(status="statement", review_ids=ids)
+    return plan
+
+
+def plan_unit(node: dict, hierarchy: dict, reviews: Sequence[dict], protocol: dict,
               general: Optional[Dict[str, int]] = None) -> dict:
     """What the export does with one node: {"status", "reason", "lines": [(text, ref or None)],
     "review_ids", "hand_edits": [reason]}. Pure."""
@@ -258,6 +326,9 @@ def plan_node(node: dict, hierarchy: dict, reviews: Sequence[dict], protocol: di
         qid = node.get("qid") or ""
         for link in links:
             state = link.get("p749")
+            live = ((node.get("p749_now") or {}).get(qid) or {}).get(parent_qid(link, hierarchy))
+            if state == "missing" and live == "present":
+                continue      # read today, for a unit with a duplicate: the item has it already
             if state == "missing":
                 ref = reference_for(node, "P749", link.get("parent_id"), general)
                 if ref is None:
@@ -302,16 +373,18 @@ def build(hierarchy: dict, reviews: Sequence[dict], protocol: dict, level: int =
             manifest.append({**base, "line": "", "statement": "", "status": plan["status"], "reason": plan["reason"]})
             for h in plan["hand_edits"]:
                 manifest.append({**base, "line": "", "statement": "", "status": "left_out", "reason": h})
+            for d in plan["dup_notes"]:
+                manifest.append({**base, "line": "", "statement": "", "status": "left_out", "reason": d})
             continue
-        for text, ref in plan["lines"]:
+        for text, ref, why in [(t, r, "accepted") for t, r in plan["lines"]] + plan["dup_lines"]:
             text_lines.append(text)
             manifest.append({**base, "line": str(len(text_lines)), "statement": text, "status": "statement",
-                             "reason": "accepted", "fact": (ref or {}).get("fact", ""),
+                             "reason": why, "fact": (ref or {}).get("fact", ""),
                              "evidence_id": (ref or {}).get("evidence_id", ""),
                              "reference_url": (ref or {}).get("url", ""),
                              "retrieved": qs_date((ref or {}).get("fetched_at")) or "" if ref else "",
                              "reference_note": reference_note(ref, general)})
-        for h in plan["hand_edits"]:
+        for h in plan["hand_edits"] + plan["dup_notes"]:
             manifest.append({**base, "line": "", "statement": "", "status": "left_out", "reason": h})
     return ("\n".join(text_lines) + "\n" if text_lines else ""), manifest
 
@@ -334,7 +407,47 @@ def add_fetch_dates(hierarchy: dict, dates: Dict[str, object]) -> dict:
     return doc
 
 
+def add_p749_now(hierarchy: dict, read) -> dict:
+    """A copy of the hierarchy with `p749_now` on each unit that has a duplicate: for the unit's
+    own item and every duplicate, {item: {parent QID: present, missing, or redirect}}.
+    read([items]) -> {item: {"parents": [QID], "redirect": bool}}; an item it does not return
+    stays unread. node_version does not change. Pure apart from `read`."""
+    doc = json.loads(json.dumps(hierarchy, default=str))
+    units = [n for n in conf.reviewable_nodes(doc) if duplicate_qids(n)]
+    items = sorted({q for n in units for q in [n["qid"]] + duplicate_qids(n)})
+    got = read(items) if items else {}
+    for n in units:
+        parents = [q for q in (parent_qid(l, doc) for l in n.get("parent_links") or []) if q]
+        n["p749_now"] = {q: {p: "redirect" if got[q]["redirect"] else "present" if p in got[q]["parents"] else "missing"
+                             for p in parents} for q in [n["qid"]] + duplicate_qids(n) if q in got}
+    return doc
+
+
 # ─────────────────────────  I/O  ─────────────────────────
+
+def read_p749(items: Sequence[str]) -> Dict[str, dict]:
+    """The P749 values (deprecated ones left out) and the redirect state of each item, by SPARQL
+    (read only)."""
+    from wikidata_discover import sparql_helpers
+    out = {q: {"parents": [], "redirect": False} for q in items}
+    for i in range(0, len(items), 100):
+        values = " ".join(f"wd:{q}" for q in items[i:i + 100])
+        rows = sparql_helpers.execute_sparql_bindings(
+            f"SELECT ?i ?p ?to WHERE {{ VALUES ?i {{ {values} }} OPTIONAL {{ ?i owl:sameAs ?to }} "
+            "OPTIONAL { ?i p:P749 ?s . ?s ps:P749 ?p . "
+            "FILTER NOT EXISTS { ?s wikibase:rank wikibase:DeprecatedRank } } }")
+        for r in rows:
+            q = _value(r["i"]).rsplit("/", 1)[-1]
+            if r.get("p"):
+                out[q]["parents"].append(_value(r["p"]).rsplit("/", 1)[-1])
+            if r.get("to"):
+                out[q]["redirect"] = True
+    return out
+
+
+def _value(v) -> str:
+    return v["value"] if isinstance(v, dict) else str(v)
+
 
 def fetch_dates(evidence_ids: Sequence[str]) -> Dict[str, object]:
     """{evidence_id: fetched_at} from the BigQuery evidence table (read only)."""
@@ -378,7 +491,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--local", help="read reviews from this JSONL file instead of BigQuery")
     ap.add_argument("--out", help="output folder (default: results/export/<QID>/<export id>)")
     ap.add_argument("--no-dates", action="store_true",
-                    help="use the fetched_at already in the file (no BigQuery read); for tests and replays")
+                    help="use the fetched_at and p749_now already in the file (no BigQuery or Wikidata read); "
+                         "for tests and replays")
     a = ap.parse_args(argv)
     try:
         protocol = proto.load(Path(a.protocol) if a.protocol else None)
@@ -389,7 +503,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     hierarchy = conf.load_hierarchy(Path(a.hierarchy))
     if not a.no_dates:
         ids = [e.get("evidence_id") for n in hierarchy.get("nodes") or [] for e in n.get("evidence") or []]
-        hierarchy = add_fetch_dates(hierarchy, fetch_dates(ids))
+        hierarchy = add_p749_now(add_fetch_dates(hierarchy, fetch_dates(ids)), read_p749)
     reviews = R.read_reviews(hierarchy.get("university_qid"), Path(a.local) if a.local else None)
     text, manifest = build(hierarchy, reviews, protocol, a.level, a.under)
     qid = hierarchy.get("university_qid") or "unknown"
@@ -412,13 +526,14 @@ def main(argv: Optional[List[str]] = None) -> int:
             "exported_units": len({r["node_id"] for r in manifest if r["status"] == "statement"}),
             "linked": sum(1 for r in manifest if r["status"] == "linked"),
             "left_out": len({r["node_id"] for r in manifest if r["status"] == "left_out" and not r["line"]
-                             and r["reason"] and not r["reason"].startswith("hand edit")}),
+                             and r["reason"] and not r["reason"].startswith(("hand edit", "duplicate ", "no line for"))}),
+            "duplicate_lines": sum(1 for r in manifest if r["line"] and r["reason"].startswith("duplicate of")),
             "hand_edits": sum(1 for r in manifest if r["reason"].startswith("hand edit")),
             "general_page_references": sum(1 for r in manifest if r.get("reference_note")),
             "written": datetime.now(timezone.utc).isoformat()}
     (out / "export_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     console.print(json.dumps({k: meta[k] for k in ("lines", "units", "exported_units", "linked", "left_out",
-                                                   "hand_edits", "general_page_references")}))
+                                                   "hand_edits", "duplicate_lines", "general_page_references")}))
     console.print(f"Wrote {out}. Preview it in QuickStatements; do not run it. Check it first with:\n"
                   f"  python -m wikidata_discover.preupload {out / (stem + '.qs')} {out / (stem + '_manifest.csv')} "
                   f"{out / 'export_input.json'}" + (f" --local {a.local}" if a.local else ""))

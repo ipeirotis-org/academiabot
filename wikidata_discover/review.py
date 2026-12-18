@@ -50,6 +50,7 @@ import hashlib
 import io
 import json
 import random
+import re
 import sys
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -71,7 +72,7 @@ UNIT_FIELDS = ["node_id", "level", "unit_type", "in_scope", "name", "aliases", "
 PARENT_FIELDS = ["", "_qid", "_p749", "_rank", "_qualifiers", "_source"]    # parent_<k><suffix>
 PAGE_FIELDS = ["_fact", "_url", "_saved"]                                   # page_<k><suffix>
 FIXABLE_UNIT = ["name", "aliases", "unit_type", "qid", "description", "website", "source_url",
-                "country", "country_source"]
+                "country", "country_source", "wikidata_duplicates"]
 FIXABLE_PARENT = ["", "_qid", "_rank", "_qualifiers", "_source"]
 CHECK_FIELDS = ["confidence", "confidence_reasons", "check_page_status", "check_soft_404", "check_on_domain",
                 "check_name_on_page", "check_verifier", "check_agreement"]
@@ -319,6 +320,8 @@ README_LINES = [
     "4. fix: write the right value in the fix_ column of each wrong value. Write yes or no for every page.",
     "5. A fixed country needs fix_country_source (a URL). A fixed parent needs fix_parent_<k>_source (a URL).",
     "   To remove a wrong parent, write none in fix_parent_<k> and say why in notes. One parent or more must remain.",
+    "   wikidata_duplicates lists every Wikidata item for the unit. An accept covers all of them: each one gets the missing parent link.",
+    "   So check each one. To correct the list, write the other QIDs in fix_wikidata_duplicates, with ; between them, or none to empty it.",
     "6. reject: the unit is not a real unit of its parent, or it should not be on Wikidata. Say why in notes.",
     "7. Do not change the other columns. Change only verdict, url_checked_<k>, fix_ columns, and notes.",
     "8. Do not delete the columns at the right end (pass, run_id, node_version, shown_hash).",
@@ -485,6 +488,9 @@ def verdict_of(row: Dict[str, str], hashed: Sequence[str], n_parents: int, n_pag
         missing = [c["page"] for c in checked if not c["checked"]]
         if missing:
             problems.append(f"{where}: a fix needs url_checked yes or no for every page (page {', '.join(map(str, missing))})")
+        dups = corrections.get("wikidata_duplicates", "")
+        if dups and dups.lower() != "none" and not all(re.match(r"^Q\d+$", d.strip()) for d in dups.split(";")):
+            problems.append(f"{where}: fix_wikidata_duplicates must be QIDs with ; between them, or none")
         if "country" in corrections and "country_source" not in corrections:
             problems.append(f"{where}: a fixed country needs fix_country_source (a URL)")
         removed = [k for k in range(1, n_parents + 1) if corrections.get(f"parent_{k}") == REMOVE_PARENT]

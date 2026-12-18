@@ -222,3 +222,27 @@ def test_the_export_writes_nothing_for_a_removed_parent():
     text, _ = X.build(out, accepted(out), PROTOCOL, level=n["level"])
     lines = [x for x in text.splitlines() if x.startswith(n["qid"] + "|")]
     assert len(lines) == 1 and "|P749|Q49210|" in lines[0]
+
+
+# ── a second Wikidata item a person found (rule of 2026-12-18) ──────────
+
+def test_a_duplicate_fix_is_listed_flagged_and_needs_a_new_accept():
+    h = hierarchy()
+    n0 = node(h, "n00038")
+    out = A.run(h, [fix(h, "n00038", "anya", {"wikidata_duplicates": "Q999001"})], deps())
+    n = node(out["hierarchy"], "n00038")
+    assert n["wikidata_duplicates"] == [n0["qid"], "Q999001"] and X.duplicate_qids(n) == ["Q999001"]
+    assert any(f.startswith("possible duplicate items on Wikidata") for f in n["flags"])
+    assert conf.current_version(n) != conf.current_version(n0)
+    h2 = X.add_p749_now(out["hierarchy"], lambda items: {q: {"parents": [], "redirect": False} for q in items})
+    assert "Q999001" not in X.build(h2, accepted(h), PROTOCOL, 1)[0]        # accepts of the old version
+    assert "Q999001|P749|Q49210" in X.build(h2, accepted(h2), PROTOCOL, 1)[0]
+
+
+def test_a_duplicate_list_can_be_emptied_and_a_new_unit_cannot_have_one():
+    h = hierarchy()
+    node(h, "n00038")["wikidata_duplicates"] = [node(h, "n00038")["qid"], "Q999001"]
+    out = A.run(h, [fix(h, "n00038", "anya", {"wikidata_duplicates": "none"})], deps())
+    assert node(out["hierarchy"], "n00038")["wikidata_duplicates"] == []
+    out = A.run(h, [fix(h, "n00182", "anya", {"wikidata_duplicates": "Q999001"})], deps())
+    assert out["changed"] == [] and "needs a unit with a QID" in out["problems"][0]

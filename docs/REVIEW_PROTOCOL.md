@@ -15,6 +15,11 @@ the two files must agree. Change both in the same pull request.
 - A reviewer opens every page on the row and writes yes or no in `url_checked`.
   A parent link with its own saved page has its own `url_checked` column.
 - To remove a wrong parent, a reviewer writes `none` in `fix_parent_<k>` and the reason in `notes`.
+- `wikidata_duplicates` shows every Wikidata item for the unit. An accept covers all of them: the
+  export adds the missing parent link (P749) to each one (`docs/MODELING_RULES.md`, section 13). Open
+  each item before you accept.
+- To add or correct a duplicate, write `fix` and put the other QIDs in `fix_wikidata_duplicates`, with
+  `;` between them. Write `none` to empty the list. The new version of the unit needs a new accept.
 
 ## What counts as accepted
 

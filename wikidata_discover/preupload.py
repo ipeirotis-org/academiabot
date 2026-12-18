@@ -11,7 +11,9 @@ It reads the export file, its manifest, the hierarchy file, the reviews, and
 3. A statement's node is not in the hierarchy file, its manifest version is not the node's
    current version, or the node is not accepted on that version under the protocol.
    The review ids in the manifest must be exactly the accepts that authorize the node.
-4. A node with alignment linked, pending, or uncertain has a statement.
+4. A node with alignment linked, pending, or uncertain has a statement. One exception (2026-12-18):
+   a P749 on a confirmed duplicate item of a linked or orphan unit. Its manifest reason must be
+   "duplicate of <the unit's QID>", and the item must lack that P749 (`p749_now`).
 5. A statement value is not what the hierarchy file says (a hand edit): the label, the
    description, an alias, P31, P749, P17, or P856. Any other property is refused.
 6. A property statement has no reference URL (S854) from the node's saved pages, or no
@@ -109,6 +111,13 @@ def allowed_parents(node: dict) -> set:
     return out
 
 
+def is_duplicate(st: dict, node: dict) -> bool:
+    """The statement's subject is a duplicate item of a linked or orphan unit, as the review
+    sheet shows it (`wikidata_duplicates`). Pure."""
+    return (node.get("alignment") in ("linked", "orphan") and bool(node.get("qid")) and bool(st["subject"])
+            and st["subject"] != node["qid"] and st["subject"] in (node.get("wikidata_duplicates") or []))
+
+
 def value_problems(st: dict, node: dict) -> List[str]:
     """Problems of one parsed statement against its node. Pure."""
     prop, val = st["prop"], st["value"]
@@ -120,7 +129,7 @@ def value_problems(st: dict, node: dict) -> List[str]:
     if node.get("alignment") == "new":
         if st["subject"] != "LAST":
             out.append("a new item's statements must use LAST after its CREATE")
-    elif st["subject"] != node.get("qid"):
+    elif st["subject"] != node.get("qid") and not is_duplicate(st, node):
         out.append(f"subject {st['subject']} is not the node's QID {node.get('qid')}")
     if node.get("alignment") == "orphan" and prop != "P749":
         out.append("an existing item (orphan) gets only the missing P749 statements")
@@ -141,7 +150,13 @@ def value_problems(st: dict, node: dict) -> List[str]:
         if val not in ok:
             out.append(f"P31 {val} is not allowed for type {node.get('unit_type')} ({', '.join(ok) or 'none'})")
     elif prop == "P749":
-        if val not in allowed_parents(node):
+        if is_duplicate(st, node):
+            if val not in {l.get("parent_qid") for l in node.get("parent_links") or [] if l.get("parent_qid")}:
+                out.append(f"P749 {val} is not a parent of the unit")
+            state = ((node.get("p749_now") or {}).get(st["subject"]) or {}).get(val)
+            if state != "missing":
+                out.append(f"duplicate {st['subject']}: its P749 {val} is {state or 'not read'}, not missing")
+        elif val not in allowed_parents(node):
             out.append(f"P749 {val} is not a parent link the export may write")
     elif prop == "P17":
         want = proto.expected_country(node)
@@ -209,8 +224,14 @@ def check(qs_text: str, manifest: Sequence[dict], hierarchy: dict, reviews: Sequ
         if r.get("node_version") != conf.current_version(node):
             problems.append(f"{where}: manifest version {r.get('node_version')} is not the current version "
                             f"{conf.current_version(node)}")
-        if node.get("alignment") not in EXPORTABLE:
+        st = parse_statement(lines[n])
+        dup = is_duplicate(st, node)
+        if node.get("alignment") not in EXPORTABLE and not dup:
             problems.append(f"{where}: alignment {node.get('alignment')} is never exported")
+        if dup != (r.get("reason") or "").startswith("duplicate of ") or \
+                (dup and r.get("reason") != f"duplicate of {node['qid']}"):
+            problems.append(f"{where}: the manifest reason must say \"duplicate of {node.get('qid')}\" for a "
+                            "duplicate item, and only for one")
         if nid not in auth_cache:
             auth_cache[nid] = proto.authorization(node, reviews, protocol)
         ok, ids, reason = auth_cache[nid]
@@ -218,7 +239,6 @@ def check(qs_text: str, manifest: Sequence[dict], hierarchy: dict, reviews: Sequ
             problems.append(f"{where}: not accepted on its current version ({reason})")
         elif sorted(x for x in r.get("review_ids", "").split(";") if x.strip()) != ids:
             problems.append(f"{where}: the manifest review ids are not the accepts that authorize the node")
-        st = parse_statement(lines[n])
         if st["prop"] == "CREATE":
             created.add(nid)
         elif st["subject"] == "LAST" and nid not in created:

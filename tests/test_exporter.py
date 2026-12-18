@@ -374,3 +374,99 @@ def test_the_pre_upload_check_allows_only_the_approved_campus_class():
     line = f'LAST|P31|{{}}|S854|"{DEPT_URL}"|S813|{DAY}'
     assert P.value_problems(P.parse_statement(line.format("Q209465")), n) == []
     assert any("P31 Q4819632 is not allowed" in p for p in P.value_problems(P.parse_statement(line.format("Q4819632")), n))
+
+
+# ── duplicates: the P749 goes to both items (rule of 2026-12-18) ────────
+
+DUP = "Q999001"
+
+
+def with_duplicate(state="missing", own="missing", alignment="orphan"):
+    h = hierarchy()
+    n = node(h, "n00038")
+    n["wikidata_duplicates"] = [n["qid"], DUP]
+    n["alignment"] = alignment
+    n["parent_links"][0]["p749"] = "missing" if alignment == "orphan" else "present"
+    n["p749_now"] = {n["qid"]: {"Q49210": own}, DUP: {"Q49210": state}} if state else {}
+    return h, n
+
+
+def checked(h, text, manifest, reviews):
+    rows = [{k: str(r.get(k, "")) for k in X.MANIFEST_COLUMNS} for r in manifest]
+    return P.check(text, rows, h, reviews, PROTOCOL, None, X.build_export(h, reviews, PROTOCOL, 1))
+
+
+def test_a_confirmed_duplicate_gets_the_same_p749_with_the_same_reference():
+    h, n = with_duplicate()
+    rv = accepted(h)
+    text, manifest = X.build(h, rv, PROTOCOL, level=1)
+    rows = [r for r in rows_of(manifest, "n00038") if r["line"]]
+    tail = f'|P749|Q49210|S854|"{ORPHAN_URL}"|S813|{DAY}'
+    assert [(r["statement"], r["reason"]) for r in rows] == [
+        (n["qid"] + tail, "accepted"), (DUP + tail, f"duplicate of {n['qid']}")]
+    assert rows[0]["review_ids"] == rows[1]["review_ids"] != ""
+    assert n["wikidata_duplicates"] == [n["qid"], DUP]          # the pair stays flagged for a person
+    assert checked(h, text, manifest, rv) == []
+
+
+def test_an_unconfirmed_duplicate_gets_no_line():
+    h, n = with_duplicate()
+    before = copy.deepcopy(h)
+    node(before, "n00038")["wikidata_duplicates"] = []          # accepted when only one QID was shown
+    text, manifest = X.build(h, accepted(before), PROTOCOL, level=1)
+    assert DUP not in text and n["qid"] not in text
+    assert any(r["reason"].startswith(f"duplicate {DUP} of {n['qid']}: no line, not confirmed")
+               for r in rows_of(manifest, "n00038"))
+
+
+@pytest.mark.parametrize("state,why", [("present", "already has P749"), ("redirect", "was merged"),
+                                       (None, "was not read")])
+def test_a_duplicate_that_needs_no_link_or_was_not_read_is_skipped_with_a_reason(state, why):
+    h, n = with_duplicate(state)
+    text, manifest = X.build(h, accepted(h), PROTOCOL, level=1)
+    assert DUP not in text and f"{n['qid']}|P749" in text
+    assert any(why in r["reason"] for r in rows_of(manifest, "n00038") if not r["line"])
+
+
+@pytest.mark.parametrize("alignment", ["orphan", "linked"])
+def test_when_the_chosen_item_has_the_link_only_the_duplicate_gets_it(alignment):
+    h, n = with_duplicate(own="present", alignment=alignment)
+    rv = accepted(h)
+    text, manifest = X.build(h, rv, PROTOCOL, level=1)
+    assert f"{n['qid']}|P749" not in text and f"{DUP}|P749|Q49210" in text
+    assert checked(h, text, manifest, rv) == []
+
+
+def test_a_duplicate_that_is_another_unit_of_the_file_gets_no_second_line():
+    h, n = with_duplicate()
+    node(h, "n00182")["qid"] = DUP
+    text, manifest = X.build(h, accepted(h), PROTOCOL, level=1)
+    assert DUP not in text
+    assert any("another unit in this file" in r["reason"] for r in rows_of(manifest, "n00038"))
+
+
+def test_the_check_refuses_a_wrong_duplicate_line():
+    h, n = with_duplicate()
+    rv = accepted(h)
+    text, manifest = X.build(h, rv, PROTOCOL, level=1)
+    for r in manifest:
+        if r["reason"].startswith("duplicate of"):
+            r["reason"] = "accepted"
+    assert any("manifest reason must say" in p for p in checked(h, text, manifest, rv))
+    other, _ = with_duplicate()
+    st = P.parse_statement(f'Q999002|P749|Q49210|S854|"{ORPHAN_URL}"|S813|{DAY}')
+    assert any("is not the node's QID" in p for p in P.value_problems(st, node(other, "n00038")))
+
+
+def test_p749_now_is_read_for_both_items_and_does_not_change_the_version():
+    h, n = with_duplicate(state=None)
+    asked = []
+
+    def read(items):
+        asked.extend(items)
+        return {n["qid"]: {"parents": ["Q49210"], "redirect": False}, DUP: {"parents": [], "redirect": False}}
+
+    out = node(X.add_p749_now(h, read), "n00038")
+    assert sorted(asked) == sorted([n["qid"], DUP])
+    assert out["p749_now"] == {n["qid"]: {"Q49210": "present"}, DUP: {"Q49210": "missing"}}
+    assert conf.current_version(out) == conf.current_version(n)

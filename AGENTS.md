@@ -1159,6 +1159,13 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   write), reads P749 again for the unit and its children, and recomputes alignment and versions. A child
   that was pending becomes orphan or linked; a new child gets the parent QID and can be exported after a
   new accept. No other node changes.
+- Duplicates rule (decided by Anya, 2026-12-18; `docs/MODELING_RULES.md` section 13): an accept on a
+  unit whose row shows `wikidata_duplicates` covers every QID there, and the export adds the missing P749
+  to each, manifest reason "duplicate of <QID>". `exporter.add_p749_now` reads both items by SPARQL at
+  export time into `export_input.json` (`p749_now`, not in `node_version`). A linked unit can get a
+  line for its duplicate only. `preupload` (Shuo's) allows such a line only for a QID in
+  `wikidata_duplicates` whose P749 is missing. `fix_wikidata_duplicates` (new column in `review.py`)
+  records a pair a person found.
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
