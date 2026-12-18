@@ -9,6 +9,7 @@ the two files must agree. Change both in the same pull request.
 - Shuo and Panos review every unit that goes into an upload, each on their own sheet.
 - The first pass is blind: no checks and no confidence on the sheet.
 - A reviewer opens every page on the row and writes yes or no in `url_checked`.
+- To remove a wrong parent, a reviewer writes `none` in `fix_parent_<k>` and the reason in `notes`.
 
 ## What counts as accepted
 

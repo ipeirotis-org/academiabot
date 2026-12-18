@@ -1139,6 +1139,10 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   changes; the id register learns a new name at the next `discover` run, not here. It writes
   `results/hierarchy/<QID>.json` and, with the old file, `runs/apply-fixes-<time>/hierarchy/` in the
   bucket. No `nodes` rows are written.
+- Remove a parent (Anya, 2026-12-18; changes Shuo's `review.py`): `none` in `fix_parent_<k>` of a fix row
+  removes that parent, its link, and its saved "parent link" page. No source is needed. `review load` and
+  `apply_fixes` both refuse it when no parent would remain, when the unit has no parent k, or with another
+  `fix_parent_<k>_` value. It works on sheets made before the change: columns and `shown_hash` are the same.
 - Week 9 `ingest_qids` (2026-12-18): after a person uploads a school file, `python -m
   wikidata_discover.ingest_qids find HIERARCHY.json MANIFEST.csv` looks up each created unit (English
   label and P749 to its parent, SPARQL read only) and writes `ingest_candidates.csv` (qid filled only

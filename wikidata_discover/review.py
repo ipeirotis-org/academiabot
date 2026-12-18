@@ -20,6 +20,9 @@ on the row), one `fix_<field>` column for each value a reviewer can correct, and
 - fix: one `fix_` column or more, and yes or no for every page. A corrected country needs
   `fix_country_source`, and a corrected parent link (target, QID, rank, qualifiers) needs
   `fix_parent_<k>_source`, because those facts are exported with their own reference.
+  `none` in `fix_parent_<k>` removes that parent (Anya, 2026-12-18). It needs no source, because
+  nothing is exported for it. The other `fix_parent_<k>_` columns stay empty, and one parent or
+  more must remain.
 - reject: `url_checked` is optional.
 
 `review load` adds one `reviews` row per filled row. It never changes or deletes a row. A
@@ -285,6 +288,7 @@ README_LINES = [
     "3. accept: every page is yes, and the fix_ columns stay empty.",
     "4. fix: write the right value in the fix_ column of each wrong value. Write yes or no for every page.",
     "5. A fixed country needs fix_country_source (a URL). A fixed parent needs fix_parent_<k>_source (a URL).",
+    "   To remove a wrong parent, write none in fix_parent_<k> and say why in notes. One parent or more must remain.",
     "6. reject: the unit is not a real unit of its parent, or it should not be on Wikidata. Say why in notes.",
     "7. Do not change the other columns. Change only verdict, url_checked_<k>, fix_ columns, and notes.",
     "8. Do not delete the columns at the right end (pass, run_id, node_version, shown_hash).",
@@ -397,6 +401,7 @@ def _cell(v) -> str:
 # ─────────────────────────  LOADING VERDICTS  ─────────────────────────
 
 YES = {"yes": "yes", "y": "yes", "no": "no", "n": "no"}
+REMOVE_PARENT = "none"          # in fix_parent_<k>: remove this parent
 
 
 def sheet_layout(row: Dict[str, str]) -> Tuple[List[str], int, int]:
@@ -426,6 +431,9 @@ def verdict_of(row: Dict[str, str], hashed: Sequence[str], n_parents: int, n_pag
         v = row.get(f"fix_{f}", "").strip()
         if v:
             corrections[f] = v
+    for k in range(1, n_parents + 1):
+        if corrections.get(f"parent_{k}", "").lower() == REMOVE_PARENT:
+            corrections[f"parent_{k}"] = REMOVE_PARENT
     checked = []
     for k in range(1, n_pages + 1):
         url = row.get(f"page_{k}_url", "")
@@ -449,7 +457,18 @@ def verdict_of(row: Dict[str, str], hashed: Sequence[str], n_parents: int, n_pag
             problems.append(f"{where}: a fix needs url_checked yes or no for every page (page {', '.join(map(str, missing))})")
         if "country" in corrections and "country_source" not in corrections:
             problems.append(f"{where}: a fixed country needs fix_country_source (a URL)")
+        removed = [k for k in range(1, n_parents + 1) if corrections.get(f"parent_{k}") == REMOVE_PARENT]
+        for k in removed:
+            if not row.get(f"parent_{k}"):
+                problems.append(f"{where}: fix_parent_{k} is none, but the row has no parent {k}")
+            extra = [f"fix_parent_{k}{s}" for s in FIXABLE_PARENT if s and f"parent_{k}{s}" in corrections]
+            if extra:
+                problems.append(f"{where}: fix_parent_{k} is none (remove this parent), so {', '.join(extra)} must be empty")
+        if removed and not any(row.get(f"parent_{k}") for k in range(1, n_parents + 1) if k not in removed):
+            problems.append(f"{where}: one parent or more must remain (use reject when the unit has no right parent)")
         for k in range(1, n_parents + 1):
+            if k in removed:
+                continue
             link = [s for s in ("", "_qid", "_rank", "_qualifiers") if f"parent_{k}{s}" in corrections]
             if link and f"parent_{k}_source" not in corrections:
                 problems.append(f"{where}: a fixed parent link needs fix_parent_{k}_source (a URL)")

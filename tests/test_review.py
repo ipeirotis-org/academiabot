@@ -537,3 +537,31 @@ def test_reviews_fall_back_to_the_local_store_when_bigquery_fails(tmp_path, monk
     store.write_text(json.dumps({"review_id": "r1", "university_qid": "Q49210", "verdict": "accept"}) + "\n")
     monkeypatch.setattr(R, "LOCAL_STORE", store)
     assert [r["review_id"] for r in R.read_reviews("Q49210")] == ["r1"]
+
+
+# ── remove a parent: "none" in fix_parent_<k> (Anya, week 9) ────────────
+
+def removal(**cells):
+    row = {"row": "1", "node_id": "n1", "pass": "blind", "verdict": "fix", "parent_1": "NYU", "parent_2": "FAS", **cells}
+    row["shown_hash"] = R.shown_hash(row, ["parent_1", "parent_2"])
+    return R.verdict_of(row, ["parent_1", "parent_2"], 3, 1)
+
+
+def test_none_removes_a_parent_without_a_source():
+    v, problems = removal(fix_parent_2="None")
+    assert problems == [] and v["corrections"] == {"parent_2": "none"}
+    v, problems = removal(fix_parent_1="none", fix_parent_2="CAS", fix_parent_2_source="https://cas.nyu.edu/")
+    assert problems == [] and v["corrections"]["parent_1"] == "none"
+
+
+def test_a_removal_that_cannot_be_right_is_refused():
+    for cells, text in (({"fix_parent_1": "none", "fix_parent_2": "none"}, "must remain"),
+                        ({"fix_parent_3": "none"}, "has no parent 3"),
+                        ({"fix_parent_2": "none", "fix_parent_2_source": "https://x.edu/"}, "fix_parent_2_source must be empty"),
+                        ({"fix_parent_2": "none", "verdict": "accept"}, "an accept has no fix_ values")):
+        v, problems = removal(**cells)
+        assert v is None and any(text in p for p in problems), cells
+
+
+def test_the_sheet_readme_explains_the_removal():
+    assert any("none in fix_parent_<k>" in line for line in R.README_LINES)

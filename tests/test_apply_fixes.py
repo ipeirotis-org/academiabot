@@ -153,3 +153,72 @@ def test_cli_dry_run_writes_nothing(tmp_path):
     before = (tmp_path / "h.json").read_text()
     assert A.main([str(tmp_path / "h.json"), "--local", str(tmp_path / "r.jsonl"), "--dry-run"]) == 0
     assert (tmp_path / "h.json").read_text() == before and sorted(p.name for p in tmp_path.iterdir()) == ["h.json", "r.jsonl"]
+
+
+# ── remove a parent: "none" in fix_parent_<k> ───────────────────────────
+
+def joint(h, nid="n00038", second="n00005"):
+    """The fixture unit with a second parent and one saved page per parent link."""
+    n, p = node(h, nid), node(h, second)
+    first = n["parent_links"][0]["parent_id"]
+    n["parent_ids"].append(second)
+    n["parent_links"].append({**n["parent_links"][0], "parent_id": second, "parent_key": second,
+                              "parent_qid": p["qid"], "p749": "missing"})
+    n["parents_shown"].append({"node_id": second, "name": p["name"], "qid": p["qid"]})
+    n["evidence"] = [{"fact": "parent link", "parent_id": i, "evidence_id": f"pl-{i}", "outcome": "ok",
+                      "url": f"https://nyu.edu/{i}", "fetched_at": FETCHED} for i in (first, second)]
+    n["evidence_ids"] = [e["evidence_id"] for e in n["evidence"]]
+    return first
+
+
+def test_none_removes_one_parent_its_link_and_its_page():
+    h = hierarchy()
+    first = joint(h)
+    q = node(h, "n00038")["qid"]
+    out = A.run(h, [fix(h, "n00038", "anya", {"parent_2": "none"})], deps(present=[(q, "Q49210")]))
+    n = node(out["hierarchy"], "n00038")
+    assert out["problems"] == [] and n["parent_ids"] == [first]
+    assert [x["parent_id"] for x in n["parent_links"]] == [p["node_id"] for p in n["parents_shown"]] == [first]
+    assert n["evidence_ids"] == [f"pl-{first}"]
+    assert n["alignment"] == "linked"                    # the missing P749 to the removed parent is gone
+    assert conf.current_version(n) != conf.current_version(node(h, "n00038"))
+
+
+def test_removing_the_first_parent_keeps_the_numbers_of_the_sheet():
+    h = hierarchy()
+    joint(h)
+    out = A.run(h, [fix(h, "n00038", "anya", {"parent_1": "None", "parent_2": "n00002",
+                                              "parent_2_source": PARENT_PAGE})], deps())
+    n = node(out["hierarchy"], "n00038")
+    assert n["parent_ids"] == [x["parent_id"] for x in n["parent_links"]] == ["n00002"]
+    assert [(e["parent_id"], e["url"]) for e in n["evidence"]] == [("n00002", PARENT_PAGE)]
+
+
+def test_a_removal_that_cannot_be_right_is_not_applied():
+    h = hierarchy()
+    joint(h)
+    for corrections, text in (({"parent_1": "none", "parent_2": "none"}, "no parent"),
+                              ({"parent_3": "none"}, "has no parent 3"),
+                              ({"parent_2": "none", "parent_2_rank": "preferred"}, "parent_2_rank")):
+        out = A.run(h, [fix(h, "n00038", "anya", corrections)], deps())
+        assert out["changed"] == [] and text in out["problems"][0] and out["hierarchy"] == h
+
+
+def test_one_reviewer_removes_and_one_replaces_a_parent_is_a_conflict():
+    h = hierarchy()
+    joint(h)
+    out = A.run(h, [fix(h, "n00038", "anya", {"parent_2": "none"}),
+                    fix(h, "n00038", "shuo", {"parent_2": "n00002", "parent_2_source": PARENT_PAGE})], deps())
+    assert out["changed"] == [] and "parent_2" in out["conflicts"][0]
+
+
+def test_the_export_writes_nothing_for_a_removed_parent():
+    h = hierarchy()
+    joint(h)
+    out = A.run(h, [fix(h, "n00038", "anya", {"parent_2": "none"})], deps())["hierarchy"]
+    n = node(out, "n00038")
+    n["evidence"].append({"fact": "unit", "evidence_id": "u", "outcome": "ok", "url": "https://med.nyu.edu/a",
+                          "fetched_at": FETCHED})
+    text, _ = X.build(out, accepted(out), PROTOCOL, level=n["level"])
+    lines = [x for x in text.splitlines() if x.startswith(n["qid"] + "|")]
+    assert len(lines) == 1 and "|P749|Q49210|" in lines[0]

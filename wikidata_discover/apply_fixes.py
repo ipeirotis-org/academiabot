@@ -18,6 +18,10 @@ What each correction does (the `fix_` columns of Shuo's review sheet):
 - parent_<k> (the new parent: a node id, a QID, or the exact name of one node of the file),
   parent_<k>_qid, parent_<k>_rank, parent_<k>_qualifiers (JSON), with parent_<k>_source (a URL,
   fetched and saved as the "parent link" page of that parent).
+- parent_<k> "none": that parent is removed, with its link and its saved "parent link" page. The
+  numbers k are those of the sheet, also when two parents change in one fix. A fix that would
+  leave no parent, or that also corrects the removed link, is not applied. It changes only our
+  file: a P749 that Wikidata already has stays there.
 
 Then, for every changed node:
 
@@ -51,6 +55,7 @@ from wikidata_discover.eval import confidence as conf
 
 console = config.console
 QID = re.compile(r"^Q\d+$")
+REMOVE_PARENT = "none"                                       # as review.REMOVE_PARENT
 SEARCHED = ("name", "aliases", "unit_type", "website")      # fields alignment searches with
 
 
@@ -157,7 +162,21 @@ def apply_corrections(node: dict, corrections: Dict[str, str], hierarchy: dict) 
         n["country"] = country
     links = n.get("parent_links") or []
     shown = n.get("parents_shown") or []
+    removed = [int(m.group(1)) for f, v in c.items()
+               if (m := re.match(r"^parent_(\d+)$", f)) and v.strip().lower() == REMOVE_PARENT]
+    for k in removed:
+        if not 1 <= k <= len(links):
+            needs["problems"].append(f"fix_parent_{k} is none, but the unit has no parent {k}")
+        extra = sorted(f for f in c if f.startswith(f"parent_{k}_"))
+        if extra:
+            needs["problems"].append(f"fix_parent_{k} removes the parent, but {', '.join(extra)} corrects it")
+    if removed and not set(range(1, len(links) + 1)) - set(removed):
+        needs["problems"].append("the fix would leave the unit with no parent")
+    if needs["problems"]:
+        return n, needs
     for k in range(1, len(links) + 1):
+        if k in removed:
+            continue
         keys = [s for s in ("", "_qid", "_rank", "_qualifiers", "_source") if f"parent_{k}{s}" in c]
         if not keys:
             continue
@@ -187,6 +206,15 @@ def apply_corrections(node: dict, corrections: Dict[str, str], hierarchy: dict) 
         if f"parent_{k}_source" in c:
             needs["fetch"].append(("parent link", c[f"parent_{k}_source"], pid))
         needs["relink"] = True
+    if removed:                     # last, so every k above is still the sheet's number
+        gone = {links[k - 1].get("parent_id") for k in removed}
+        for field in ("parent_ids", "parent_links", "parents_shown"):
+            n[field] = [v for i, v in enumerate(n.get(field) or [], 1) if i not in removed]
+        gone -= {link.get("parent_id") for link in n["parent_links"]}
+        n["evidence"] = [e for e in n.get("evidence") or []
+                         if not (e.get("fact") == "parent link" and e.get("parent_id") in gone)]
+        n["evidence_ids"] = [e["evidence_id"] for e in n["evidence"] if e.get("evidence_id")]
+        needs["realign"] = needs["relink"] = True
     return n, needs
 
 

@@ -201,7 +201,7 @@ reviewer, is a new row and never changes an old one. A verdict counts only while
 | source | STRING | `expert` (a project member) or `prolific` (a paid worker) |
 | pass | STRING | `blind` (first pass: checks and confidence hidden) or `shown` (second pass: checks visible) |
 | verdict | STRING | `accept`, `reject`, or `fix` |
-| corrections | STRING, JSON | For a fix: each corrected field and its new value (`name`, `qid`, `parent_1`, `parent_1_source`, ...) |
+| corrections | STRING, JSON | For a fix: each corrected field and its new value (`name`, `qid`, `parent_1`, `parent_1_source`, ...). `none` in `parent_<k>` removes that parent |
 | url_checked | STRING, JSON | One entry per evidence page on the row: the page, its fact (`unit`, `country`), and yes or no |
 | notes | STRING | The reviewer's notes |
 | sheet_file | STRING | The file name of the sheet and the SHA-256 of the file |
