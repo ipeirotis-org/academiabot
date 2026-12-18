@@ -16,7 +16,7 @@ Strata (50 and 50; pilot_meta.json has them as `definitions`; annotators never s
   school or college (it fits); and a Q4 "propose P749" with a saved page. A Q4 "check" counts.
 - uncertain: any other flag, or the saved page does not name the unit (or there is none),
   alignment pending or uncertain, a Q4 "check", or a duplicate or wrong-type proposal
-  (results/review/proposals.csv). Each row records its reasons.
+  (results/review_proposals/proposals.csv). Each row records its reasons.
 
 answers_internal.csv also says what the pipeline answered (`pipeline_answer`): "item", "new" (it
 searched, and says there is none: question 3 checks it), or "undecided" (no item, but it did
@@ -575,7 +575,7 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("files", nargs="+", help="hierarchy files: gs:// URIs or local paths")
     ap.add_argument("--seed", type=int, required=True)
-    ap.add_argument("--proposals", default=str(RESULTS / "review" / "proposals.csv"))
+    ap.add_argument("--proposals", default=str(RESULTS / "review_proposals" / "proposals.csv"))
     ap.add_argument("--out", default=None)
     ap.add_argument("--test", action="store_true", help="any number of universities, no cap, never uploads")
     ap.add_argument("--upload", action="store_true", help="copy to gs://academiabot/annotation_pilot/v3/")

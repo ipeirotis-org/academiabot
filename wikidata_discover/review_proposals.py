@@ -3,8 +3,15 @@
 Reads hierarchy files (week 8 depth 2 runs) and the Wikidata snapshot saved next to each one
 (`<run>/hierarchy/<QID>/snapshot.json`). Writes:
 
-  results/review/proposals.csv        one row per proposal, with blank decision, reviewer, notes
-  results/review/proposal_counts.csv  counts per kind and strength
+  results/review_proposals/proposals.csv        one row per proposal, with blank decision, reviewer, notes
+  results/review_proposals/proposal_counts.csv  counts per kind and strength
+
+(Its own folder since 2026-12-18: Shuo's review code ignores results/review/ and writes its sheets
+there.) Copies go to the bucket and are never overwritten (if_generation_match=0):
+
+  --upload LABEL        the two files above, to gs://academiabot/review_proposals/<LABEL>/
+  upload-filled FILE --reviewer NAME
+                        a filled copy, to gs://academiabot/review_proposals/filled/<UTC time>_<NAME>_<file name>
 
 Two kinds of proposal:
 
@@ -28,10 +35,11 @@ Two kinds of proposal:
 
 A rerun keeps the decision, reviewer, and notes already filled in for the same proposal_id.
 Read only: SPARQL reads (ISNI, Ringgold, sitelinks, statements, location, P31, label) are saved
-under results/review/wikidata_reads/ and reused with --reuse-reads. No AI call. Never writes
+under results/review_proposals/wikidata_reads/ and reused with --reuse-reads. No AI call. Never writes
 to Wikidata and never merges anything.
 
-  python -m wikidata_discover.review_proposals FILE_OR_GS_URI [...] [--reuse-reads] [--no-wikidata]
+  python -m wikidata_discover.review_proposals FILE_OR_GS_URI [...] [--reuse-reads] [--no-wikidata] [--upload LABEL]
+  python -m wikidata_discover.review_proposals upload-filled FILE --reviewer NAME
 """
 from __future__ import annotations
 
@@ -52,7 +60,8 @@ from wikidata_discover.duplicate_mapping import initials
 from wikidata_discover.structure_check import duplicate_pairs, out_of_scope, p31_labels, site
 
 RESULTS = Path(__file__).resolve().parent / "results"
-OUT = RESULTS / "review"
+OUT = RESULTS / "review_proposals"
+BUCKET_DIR = "review_proposals"
 MERGE_ACTION = "suggest merge for a person; we never merge"
 TYPE_ACTION = "suggest a P31 change for a person; we never edit Wikidata"
 DECISIONS = ("approve", "reject", "unsure")
@@ -440,19 +449,75 @@ def build(files: List[str], out: Path = OUT, reuse_reads: bool = False, wikidata
     return unique, cnt
 
 
-def main(argv=None) -> None:
+def bucket_names(label: str, files: List[str]) -> List[str]:
+    """Bucket object names for an upload under one label. A label is one safe path part. Pure."""
+    import re
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", label or "") or label in (".", ".."):
+        raise SystemExit(f"a label is letters, digits, '.', '-', '_' (at most 100), not {label!r}. Nothing was uploaded.")
+    return [f"{BUCKET_DIR}/{label}/{Path(f).name}" for f in files]
+
+
+def filled_name(path: str, reviewer: str, now) -> str:
+    """The bucket object name of one filled copy. Pure."""
+    import re
+    who = re.sub(r"[^A-Za-z0-9_-]+", "-", reviewer or "").strip("-")
+    if not who:
+        raise SystemExit("--reviewer needs a name. Nothing was uploaded.")
+    return f"{BUCKET_DIR}/filled/{now.strftime('%Y%m%dT%H%M%SZ')}_{who}_{Path(path).name}"
+
+
+def upload_new(bucket, pairs: List[Tuple[str, str]]) -> List[str]:
+    """Upload (local path, object name) pairs, none of which may exist yet: check them all
+    first, so nothing is overwritten and no half set is left."""
+    there = [name for _, name in pairs if bucket.blob(name).exists()]
+    if there:
+        raise SystemExit(f"already in gs://{bucket.name}/: {', '.join(there)}. Nothing was uploaded.")
+    done = []
+    for local, name in pairs:
+        bucket.blob(name).upload_from_filename(local, content_type="text/csv", if_generation_match=0)
+        done.append(f"gs://{bucket.name}/{name}")
+    return done
+
+
+def _bucket():
+    from google.cloud import storage
     from wikidata_discover import config
+    return storage.Client(project=config.GCP_PROJECT).bucket("academiabot")
+
+
+def main(argv=None) -> None:
+    import sys
+    from datetime import datetime, timezone
+    from wikidata_discover import config
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["upload-filled"]:
+        up = argparse.ArgumentParser(prog="review_proposals upload-filled")
+        up.add_argument("file")
+        up.add_argument("--reviewer", required=True)
+        u = up.parse_args(argv[1:])
+        if not Path(u.file).is_file():
+            raise SystemExit(f"{u.file} is not a file. Nothing was uploaded.")
+        name = filled_name(u.file, u.reviewer, datetime.now(timezone.utc))
+        for d in upload_new(_bucket(), [(u.file, name)]):
+            config.console.print(f"uploaded {d}")
+        return
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("files", nargs="+", help="hierarchy files: local paths or gs:// URIs")
     ap.add_argument("--out", default=str(OUT))
     ap.add_argument("--reuse-reads", action="store_true", help="use the saved Wikidata reads")
     ap.add_argument("--no-wikidata", action="store_true", help="no Wikidata reads (snapshot only)")
+    ap.add_argument("--upload", metavar="LABEL", help="copy the list to gs://academiabot/review_proposals/LABEL/")
     a = ap.parse_args(argv)
+    if a.upload:
+        bucket_names(a.upload, [])          # a bad label stops before any work
     rows, cnt = build(a.files, Path(a.out), a.reuse_reads, not a.no_wikidata)
     for c in cnt:
         config.console.print(f"{c['kind']:10} {c['strength']:17} {c['count']}")
     config.console.print(f"Wrote {Path(a.out) / 'proposals.csv'} ({len(rows)} proposals). Nothing was written to Wikidata.")
-
+    if a.upload:
+        local = [str(Path(a.out) / "proposals.csv"), str(Path(a.out) / "proposal_counts.csv")]
+        for d in upload_new(_bucket(), list(zip(local, bucket_names(a.upload, local)))):
+            config.console.print(f"uploaded {d}")
 
 if __name__ == "__main__":
     main()

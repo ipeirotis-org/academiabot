@@ -1,6 +1,7 @@
 """Review proposals (rules 9.4 and 9.5): duplicates and wrong types for a person to decide."""
 import csv
 import json
+import pytest
 
 from wikidata_discover import review_proposals as rp
 from wikidata_discover.review_proposals import MERGE_ACTION
@@ -187,3 +188,66 @@ def test_a_location_alone_or_a_crowded_building_is_not_a_pair():
     assert rp.read_pairs(snapshot(*five), reads) == []
     reads = {d["qid"]: {"address": ["1 Main St"]} for d in five[:2]}
     assert rp.read_pairs(snapshot(*five), reads) == [("Q200", "Q201")]
+
+
+# ── its own folder and bucket copies (2026-12-18) ───────────────────────
+
+class _Blob:
+    def __init__(self, bucket, name):
+        self.bucket, self.name = bucket, name
+
+    def exists(self):
+        return self.name in self.bucket.objects
+
+    def upload_from_filename(self, path, content_type=None, if_generation_match=None):
+        assert if_generation_match == 0
+        if self.name in self.bucket.objects:
+            raise RuntimeError("412 precondition failed")
+        self.bucket.objects[self.name] = open(path).read()
+
+
+class _Bucket:
+    name = "academiabot"
+
+    def __init__(self):
+        self.objects = {}
+
+    def blob(self, name):
+        return _Blob(self, name)
+
+
+def test_the_list_has_its_own_folder_not_shuos_review_folder():
+    from wikidata_discover import annotation_pilot_v3 as V
+    assert rp.OUT.name == "review_proposals"
+    assert V.RESULTS / "review_proposals" / "proposals.csv" == rp.OUT / "proposals.csv"
+
+
+def test_upload_never_overwrites_and_never_leaves_half_a_set(tmp_path):
+    a, b = tmp_path / "proposals.csv", tmp_path / "proposal_counts.csv"
+    a.write_text("x\n")
+    b.write_text("y\n")
+    bucket = _Bucket()
+    names = rp.bucket_names("review_20261211", [str(a), str(b)])
+    assert names == ["review_proposals/review_20261211/proposals.csv", "review_proposals/review_20261211/proposal_counts.csv"]
+    rp.upload_new(bucket, list(zip([str(a), str(b)], names)))
+    assert bucket.objects[names[0]] == "x\n"
+    a.write_text("changed\n")
+    with pytest.raises(SystemExit, match="Nothing was uploaded"):
+        rp.upload_new(bucket, list(zip([str(a), str(b)], names)))
+    assert bucket.objects[names[0]] == "x\n"
+    bucket2 = _Bucket()
+    bucket2.objects[names[1]] = "old"
+    with pytest.raises(SystemExit):
+        rp.upload_new(bucket2, list(zip([str(a), str(b)], names)))
+    assert names[0] not in bucket2.objects
+
+
+def test_labels_and_filled_names_are_safe_path_parts():
+    from datetime import datetime, timezone
+    with pytest.raises(SystemExit):
+        rp.bucket_names("../x", [])
+    now = datetime(2026, 12, 18, 9, 30, tzinfo=timezone.utc)
+    assert rp.filled_name("/tmp/proposals filled.csv", "Anya T", now) == \
+        "review_proposals/filled/20261218T093000Z_Anya-T_proposals filled.csv"
+    with pytest.raises(SystemExit):
+        rp.filled_name("f.csv", " / ", now)

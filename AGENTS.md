@@ -1012,6 +1012,12 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
 - Pilot 3 is a measurement; its answers never enter reviews and can never authorize an export.
   Whether Prolific workers may judge Wikidata items is a question for Panos and Shuo.
   Pilot 3 answers go to their own BigQuery table, `annotations`, never to `reviews`.
+- Review proposals list (2026-12-18): `review_proposals` writes to `results/review_proposals/` (not
+  `results/review/`, which Shuo's review code ignores and uses for its sheets). `--upload LABEL` copies
+  the list to `gs://academiabot/review_proposals/<LABEL>/`, and `upload-filled FILE --reviewer NAME`
+  copies a filled copy to `review_proposals/filled/<UTC time>_<NAME>_<file>`. Both refuse when any
+  object is already there (if_generation_match=0). The pilot 3 lists are uploaded as labels
+  `review_20261211` and `review_20261211_first` (227 proposals each, no decision filled yet).
 - `docs/SCOPE_GAPS.md`: non-academic units in the 12 final files (2026-12-11), for a later
   decision. The files were not rerun.
 - Week 8 additions (2026-12-11, branch `anya-week-8`; `docs/MODELING_RULES.md` section 12): with
