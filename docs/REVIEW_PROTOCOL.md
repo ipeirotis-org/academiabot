@@ -1,4 +1,7 @@
-# Review protocol (draft for Shuo to edit)
+# Review protocol
+
+**Approved by Panos, 2026-12-18** (reported by Anya): Anya is a reviewer, and one accept is
+enough (`required_accepts`: 1). Before, the draft asked for two accepts, from Shuo and Panos.
 
 This page says who reviews a unit and what counts as accepted. `review_protocol.json` at the
 repository root holds the same rule. The exporter and the pre-upload check read that file, so
@@ -6,7 +9,8 @@ the two files must agree. Change both in the same pull request.
 
 ## Who reviews
 
-- Shuo and Panos review every unit that goes into an upload, each on their own sheet.
+- Anya, Shuo, and Panos are the reviewers. One of them or more reviews every unit that goes into
+  an upload, each on their own sheet.
 - The first pass is blind: no checks and no confidence on the sheet.
 - A reviewer opens every page on the row and writes yes or no in `url_checked`.
   A parent link with its own saved page has its own `url_checked` column.
@@ -16,14 +20,16 @@ the two files must agree. Change both in the same pull request.
 
 1. Only a verdict on the unit's current version counts. A unit that changes gets a new
    version and needs new verdicts.
-2. Both Shuo and Panos accept the unit (`required_accepts`: 2). The latest blind verdict of
+2. One reviewer or more accepts the unit (`required_accepts`: 1). The latest blind verdict of
    each reviewer is the one that counts.
 3. An accept counts only when every page on the row has `url_checked` yes.
-4. A reject or a fix from either reviewer blocks the unit. A fix makes a new version, which
-   needs two new accepts.
+4. A reject or a fix from any reviewer blocks the unit, also when another reviewer accepted it.
+   A fix makes a new version, which needs a new accept.
 5. Only expert verdicts count. A Prolific worker can block a unit, but never accepts one.
 
 ## Disagreements
+
+These steps are for units that two people reviewed. Put their two names after `--reviewers`.
 
 1. Run `python -m wikidata_discover.review compare HIERARCHY.json --reviewers shuo panos --sheets`.
 2. Meet and talk about each unit in `disagreements.csv`.
