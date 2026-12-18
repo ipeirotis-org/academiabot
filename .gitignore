@@ -94,3 +94,6 @@ wikidata_discover/results/a1/
 # Week 9 preview exports made from fake accepts: never commit, never upload
 wikidata_discover/results/week9/
 **/DO_NOT_UPLOAD*
+
+# Export files (rebuilt from the hierarchy file and the reviews table)
+wikidata_discover/results/export/

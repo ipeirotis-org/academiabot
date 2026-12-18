@@ -528,8 +528,8 @@ the pre-upload check. The Prolific task of master's weeks 8 and 9 moves to Janua
   disagreement units only. Agreement uses each reviewer's FIRST blind verdict on the current
   version; the outcome (both accept, disagree, both block, waiting) uses the LATEST verdict in
   either pass. Two fixes with different corrections are a disagreement.
-- `protocol.py` reads and validates `review_protocol.json` (draft: 2 accepts from shuo and
-  panos, expert only, reject and fix block, every page checked) and decides
+- `protocol.py` reads and validates `review_protocol.json` (first draft: 2 accepts from shuo and
+  panos; since 2026-12-18 one accept from anya, shuo, or panos; expert only, reject and fix block, every page checked) and decides
   `authorization(node, reviews, protocol)`. It also holds `TYPE_QIDS` (P31 per unit type,
   from "Data model" above) and `COUNTRY_QIDS` (P17 for the 13 country labels in the NYU file,
   where `country.qid` is empty for 572 of 604 nodes). Anya's exporter must use the same values.
@@ -1121,8 +1121,8 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   15 orphans (23 orphans have no saved page that loaded, 10 campuses wait on P31); level 2 gives
   525 lines for 91 units (153 programs wait on P31, 49 units have no saved page). Shuo's review
   code came in by a merge of `claude/shuo-week8` (PR 32 was closed without a merge), with his okay.
-  The real export waits on Panos: `review_protocol.json` (Shuo's draft) counts accepts from shuo
-  and panos only.
+  Protocol since 2026-12-18 (approved by Panos, reported by Anya): reviewers anya, shuo, panos; one accept
+  is enough. NYU level 1 from Anya's real accepts: 17 lines, 15 units, pre-upload check PASSED. Not uploaded.
 - Exporter general pages (2026-12-18): a home page that 5 or more units of the file cite
   (`GENERAL_PAGE_MIN_NODES`; NYU: `allnyu.nyu.edu/` 21 units, `tisch.nyu.edu/` 14) gives way to the unit's
   own saved page (an ok page of the same node on its own website host). A page saved for another node
