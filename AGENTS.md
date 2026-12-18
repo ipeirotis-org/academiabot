@@ -1012,6 +1012,16 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
 - Pilot 3 is a measurement; its answers never enter reviews and can never authorize an export.
   Whether Prolific workers may judge Wikidata items is a question for Panos and Shuo.
   Pilot 3 answers go to their own BigQuery table, `annotations`, never to `reviews`.
+- Pilot 3 revision r4 (2026-12-18, `annotation_pilot_r4.py`, rules in its docstring): the 100 real rows of
+  r2, unchanged, plus 18 planted rows (6 Q1 sibling school shown as the parent, 6 Q2 item of a same-named
+  department at another of the 12 universities, 3 Q3 Caltech divisions with no item, 3 Q3 A1 units with an
+  item shown as new), shuffled and numbered R001 to R118, seed 20261218. The key
+  (`internal/answers_internal.csv`) marks planted rows, their graded question and expected answer, and never
+  counts them as pipeline errors; `r2_item_id` keeps each real row's r2 number. Built locally only, in
+  `results/runs/review_20261211/pilot_v3_r4/`; not uploaded and not sent, until Panos answers. Limits: the 3
+  A1 rows come from universities outside the 12 (no A1 unit of the 12 had a page that loads and names it),
+  the Q2 item labels name the other university, and William Paterson's item has an older name. The worktree
+  needs `WD_BOT_USERAGENT` (from `.env`) for the Wikidata reads.
 - Review proposals list (2026-12-18): `review_proposals` writes to `results/review_proposals/` (not
   `results/review/`, which Shuo's review code ignores and uses for its sheets). `--upload LABEL` copies
   the list to `gs://academiabot/review_proposals/<LABEL>/`, and `upload-filled FILE --reviewer NAME`
