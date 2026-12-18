@@ -43,7 +43,7 @@ campus waits on Panos (campus type: Q209465, decided by Anya, approved by Panos,
 Duplicates (rule of 2026-12-18, docs/MODELING_RULES.md section 13): when a person accepted a unit
 whose row shows a second Wikidata item (`wikidata_duplicates`), the missing P749 goes to both
 items, with the same reference. The manifest gives each extra line the reason "duplicate of
-<the unit's QID>". The command reads the P749 of both items from Wikidata (read only) and keeps
+<the unit's QID>". The command reads the P749 of both items from the items themselves, not the slower query service (read only), and keeps
 the answer in `export_input.json` (`p749_now`); an item that already has the right P749 is
 skipped. A linked unit can get lines for its duplicate only. A duplicate whose state was not read,
 that was merged (a redirect), or that is another unit of the file gets no line, and the manifest
@@ -70,6 +70,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlsplit
 
 from wikidata_discover import config
+from wikidata_discover import wikidata_api
 from wikidata_discover import protocol as proto
 from wikidata_discover.eval import confidence as conf
 
@@ -425,30 +426,6 @@ def add_p749_now(hierarchy: dict, read) -> dict:
 
 # ─────────────────────────  I/O  ─────────────────────────
 
-def read_p749(items: Sequence[str]) -> Dict[str, dict]:
-    """The P749 values (deprecated ones left out) and the redirect state of each item, by SPARQL
-    (read only)."""
-    from wikidata_discover import sparql_helpers
-    out = {q: {"parents": [], "redirect": False} for q in items}
-    for i in range(0, len(items), 100):
-        values = " ".join(f"wd:{q}" for q in items[i:i + 100])
-        rows = sparql_helpers.execute_sparql_bindings(
-            f"SELECT ?i ?p ?to WHERE {{ VALUES ?i {{ {values} }} OPTIONAL {{ ?i owl:sameAs ?to }} "
-            "OPTIONAL { ?i p:P749 ?s . ?s ps:P749 ?p . "
-            "FILTER NOT EXISTS { ?s wikibase:rank wikibase:DeprecatedRank } } }")
-        for r in rows:
-            q = _value(r["i"]).rsplit("/", 1)[-1]
-            if r.get("p"):
-                out[q]["parents"].append(_value(r["p"]).rsplit("/", 1)[-1])
-            if r.get("to"):
-                out[q]["redirect"] = True
-    return out
-
-
-def _value(v) -> str:
-    return v["value"] if isinstance(v, dict) else str(v)
-
-
 def fetch_dates(evidence_ids: Sequence[str]) -> Dict[str, object]:
     """{evidence_id: fetched_at} from the BigQuery evidence table (read only)."""
     from google.cloud import bigquery
@@ -503,7 +480,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     hierarchy = conf.load_hierarchy(Path(a.hierarchy))
     if not a.no_dates:
         ids = [e.get("evidence_id") for n in hierarchy.get("nodes") or [] for e in n.get("evidence") or []]
-        hierarchy = add_p749_now(add_fetch_dates(hierarchy, fetch_dates(ids)), read_p749)
+        hierarchy = add_p749_now(add_fetch_dates(hierarchy, fetch_dates(ids)), wikidata_api.read_p749)
     reviews = R.read_reviews(hierarchy.get("university_qid"), Path(a.local) if a.local else None)
     text, manifest = build(hierarchy, reviews, protocol, a.level, a.under)
     qid = hierarchy.get("university_qid") or "unknown"

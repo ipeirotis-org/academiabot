@@ -470,3 +470,11 @@ def test_p749_now_is_read_for_both_items_and_does_not_change_the_version():
     assert sorted(asked) == sorted([n["qid"], DUP])
     assert out["p749_now"] == {n["qid"]: {"Q49210": "present"}, DUP: {"Q49210": "missing"}}
     assert conf.current_version(out) == conf.current_version(n)
+
+
+def test_parents_now_reads_ranks_redirects_and_missing_items():
+    from wikidata_discover.wikidata_api import parents_now
+    claim = lambda q, rank="normal": {"rank": rank, "mainsnak": {"snaktype": "value", "datavalue": {"value": {"id": q}}}}
+    got = parents_now({"Q1": {"claims": {"P749": [claim("Q49210"), claim("Q5", "deprecated")]}},
+                       "Q3": {"redirects": {"from": "Q2", "to": "Q3"}, "claims": {}}, "Q4": {"missing": ""}})
+    assert got == {"Q1": {"parents": ["Q49210"], "redirect": False}, "Q2": {"parents": [], "redirect": True}}

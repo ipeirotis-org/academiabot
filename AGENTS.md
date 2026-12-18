@@ -1161,8 +1161,9 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   new accept. No other node changes.
 - Duplicates rule (decided by Anya, 2026-12-18; `docs/MODELING_RULES.md` section 13): an accept on a
   unit whose row shows `wikidata_duplicates` covers every QID there, and the export adds the missing P749
-  to each, manifest reason "duplicate of <QID>". `exporter.add_p749_now` reads both items by SPARQL at
-  export time into `export_input.json` (`p749_now`, not in `node_version`). A linked unit can get a
+  to each, manifest reason "duplicate of <QID>". `exporter.add_p749_now` reads both items with
+  `wikidata_api.read_p749` (wbgetentities; on 2026-12-18 the SPARQL service gave stale P749 answers
+  minutes after an edit) at export time into `export_input.json` (`p749_now`, not in `node_version`). A linked unit can get a
   line for its duplicate only. `preupload` (Shuo's) allows such a line only for a QID in
   `wikidata_duplicates` whose P749 is missing. `fix_wikidata_duplicates` (new column in `review.py`)
   records a pair a person found.
