@@ -1106,6 +1106,23 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   (`node_register.retire_copies`); before that fix, 43 Chicago units got new ids. The
   Codespace's idle timeout stopped the replay twice: for a long run, stay active in the session and keep
   the log under `results/runs/` (the scratchpad is wiped).
+- Week 9 exporter (Anya, branch `anya-week-9`, 2026-12-18): `python -m wikidata_discover.exporter
+  HIERARCHY.json --level 1|2 [--under ...] [--local reviews.jsonl]` writes `<QID>_level<k>.qs`,
+  `<QID>_level<k>_manifest.csv`, `export_input.json` (the hierarchy file with `fetched_at` from the
+  `evidence` table on each saved page; `node_version` unchanged), and `export_meta.json` under
+  `results/export/<QID>/<export id>/`. Rules and references are in the module docstring. It reuses
+  Shuo's `protocol.authorization`, `TYPE_QIDS`, and `COUNTRY_QIDS`, so the pre-upload check and the
+  export agree. P31 is written only from `exporter.EXPORT_P31` (department Q2467461 only): the
+  P31 classes in the data model above are wrong on Wikidata (checked 2026-12-18: Q31855 "research
+  institute", Q1183543 "device", Q1664727 a religious institute, Q4830453 "business"), so every
+  other type waits on Panos. `preupload` now rebuilds the same level and `--under` scope as the
+  file, and `--no-rebuild` skips rule 8 as its help says. Measured on the NYU week 8 file with
+  fake accepts on every unit (scratchpad only, never in `reviews`): level 1 gives 18 P749 lines for
+  15 orphans (23 orphans have no saved page that loaded, 10 campuses wait on P31); level 2 gives
+  525 lines for 91 units (153 programs wait on P31, 49 units have no saved page). Shuo's review
+  code came in by a merge of `claude/shuo-week8` (PR 32 was closed without a merge), with his okay.
+  The real export waits on Panos: `review_protocol.json` (Shuo's draft) counts accepts from shuo
+  and panos only.
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping

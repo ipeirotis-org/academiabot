@@ -1,0 +1,363 @@
+"""
+The QuickStatements exporter (Anya, week 9): reviewed units of a hierarchy file as one
+QuickStatements file per level, with a manifest next to it.
+
+It never uploads anything. A person previews the file in the QuickStatements tool and uploads
+it after the pre-upload check (`python -m wikidata_discover.preupload`) says PASSED.
+
+Rules per unit of the level (alignment from the hierarchy file):
+
+- linked: no statement; the manifest says "linked".
+- new: CREATE, the English label (Len), description (Den), aliases (Aen), P31, a P749 to every
+  parent, P17, and P856 when the unit has a website. A parent without a QID makes the unit
+  wait for `ingest-qids`.
+- orphan: only the missing P749 statements. A P749 that is "present but different" is a hand
+  edit for a person (QuickStatements cannot change a rank); the manifest says so.
+- pending: waits for `ingest-qids`. uncertain: never exported.
+- A unit is exported only when `protocol.authorization` accepts it on its current version
+  (`review_protocol.json`). Without a valid protocol file nothing is exported.
+
+References: every property statement gets S854 (the public URL of the saved page for that fact)
+and S813 (the day that page was fetched). The bucket copy is private, so the reference is never
+a gs:// path. P749 uses the saved "parent link" page of that parent, else the unit's own page;
+P17 uses the saved "country" page, else the unit's page; P31 and P856 use the unit's page. Only
+pages fetched with outcome "ok" count. Labels, descriptions, and aliases cannot carry a
+reference in QuickStatements. The fetch date comes from the `evidence` table: the command adds
+`fetched_at` to each evidence entry of a copy of the hierarchy file (`export_input.json`), and
+the pre-upload check reads that copy. `fetched_at` is not part of `node_version`, so the copy
+has the same versions as the file the reviewers saw.
+
+P31: only the classes in EXPORT_P31 are written. AGENTS.md's data model lists classes that are
+wrong on Wikidata (Q31855 is "research institute", Q1183543 "device", Q1664727 a religious
+institute, Q4830453 "business"; checked 2026-12-18), so every type except department waits on
+Panos. A new unit of such a type is left out with that reason.
+
+A unit is exported whole or not at all: when one of its statements has no reference, the unit
+is left out, with the reason.
+
+Usage:
+    python -m wikidata_discover.exporter HIERARCHY.json --level 1 [--under PARENT ...]
+        [--local reviews.jsonl] [--protocol FILE] [--out DIR] [--no-dates]
+"""
+
+import argparse
+import csv
+import json
+import re
+import secrets
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from wikidata_discover import config
+from wikidata_discover import protocol as proto
+from wikidata_discover.eval import confidence as conf
+
+console = config.console
+
+# The P31 the export writes for each unit type. Only classes checked on Wikidata and agreed are
+# here; every other type waits on Panos (see the module docstring).
+EXPORT_P31: Dict[str, str] = {"department": "Q2467461"}
+
+MANIFEST_COLUMNS = ["line", "statement", "node_id", "node_version", "review_ids", "status", "reason",
+                    "fact", "evidence_id", "reference_url", "retrieved"]
+EXPORT_DIR = config.RESULTS_DIR / "export"
+_BAD = re.compile(r'["|\t\r\n]')
+
+
+class ExportError(ValueError):
+    """The export cannot run (for example, no valid review_protocol.json)."""
+
+
+# ─────────────────────────  PIECES (pure)  ─────────────────────────
+
+def qs_date(fetched_at) -> Optional[str]:
+    """A fetched_at value as a QuickStatements day: +2026-12-11T00:00:00Z/11. Pure."""
+    if not fetched_at:
+        return None
+    if isinstance(fetched_at, datetime):
+        day = fetched_at.astimezone(timezone.utc).date().isoformat()
+    else:
+        m = re.match(r"(\d{4}-\d{2}-\d{2})", str(fetched_at).strip())
+        if not m:
+            return None
+        day = m.group(1)
+    return f"+{day}T00:00:00Z/11"
+
+
+def page(node: dict, fact: str, parent_id: Optional[str] = None) -> Optional[dict]:
+    """The saved page for one fact that a reference may cite: outcome ok, a public http(s)
+    URL, and a fetch date. For a parent link, only the page of that parent. Pure."""
+    for e in node.get("evidence") or []:
+        if e.get("fact") != fact or e.get("outcome") != "ok":
+            continue
+        if fact == "parent link" and e.get("parent_id") != parent_id:
+            continue
+        url = e.get("url") or ""
+        if url.startswith(("http://", "https://")) and not _BAD.search(url) and qs_date(e.get("fetched_at")):
+            return e
+    return None
+
+
+def reference_for(node: dict, prop: str, parent_id: Optional[str] = None) -> Optional[dict]:
+    """The evidence entry a statement cites, with the fact it was saved for. Pure."""
+    if prop == "P749":
+        e = page(node, "parent link", parent_id)
+        if e:
+            return e
+    if prop == "P17":
+        e = page(node, "country")
+        if e:
+            return e
+    return page(node, "unit")
+
+
+def statement(subject: str, prop: str, value: str, ref: Optional[dict] = None) -> str:
+    """One QuickStatements V1 line, | separated. Pure."""
+    parts = [subject, prop, value]
+    if ref is not None:
+        parts += ["S854", f'"{ref["url"]}"', "S813", qs_date(ref.get("fetched_at"))]
+    return "|".join(parts)
+
+
+def _text_ok(v: str) -> bool:
+    return bool(v) and not _BAD.search(v)
+
+
+def parent_qid(link: dict, hierarchy: dict) -> Optional[str]:
+    q = link.get("parent_qid")
+    if not q and link.get("parent_id") == "root":
+        q = hierarchy.get("university_qid")
+    return q or None
+
+
+def plan_node(node: dict, hierarchy: dict, reviews: Sequence[dict], protocol: dict) -> dict:
+    """What the export does with one node: {"status", "reason", "lines": [(text, ref or None)],
+    "review_ids", "hand_edits": [reason]}. Pure."""
+    out = {"status": "left_out", "reason": "", "lines": [], "review_ids": [], "hand_edits": []}
+    al = node.get("alignment")
+    if al == "linked":
+        return {**out, "status": "linked", "reason": "already linked on Wikidata"}
+    if node.get("in_scope") not in (None, "yes"):
+        return {**out, "reason": f"not in scope (in_scope {node.get('in_scope')})"}
+    if al == "uncertain":
+        return {**out, "reason": "alignment uncertain: never exported"}
+    if al == "pending":
+        return {**out, "reason": "pending: waits for ingest-qids (a parent has no QID yet)"}
+    if al not in ("new", "orphan"):
+        return {**out, "reason": f"alignment {al!r} is not exported"}
+    links = node.get("parent_links") or []
+    if al == "new" and any(not parent_qid(link, hierarchy) for link in links):
+        return {**out, "reason": "waits for ingest-qids: a parent has no QID yet"}
+    ok, ids, why = proto.authorization(node, reviews, protocol)
+    if not ok:
+        return {**out, "reason": f"not accepted on its current version ({why})"}
+    out["review_ids"] = ids
+
+    lines: List[Tuple[str, Optional[dict]]] = []
+    missing: List[str] = []
+    if al == "new":
+        name, desc = node.get("name") or "", node.get("description") or ""
+        if not _text_ok(name):
+            missing.append("a name QuickStatements can write")
+        if not _text_ok(desc):
+            missing.append("an English description")
+        p31 = EXPORT_P31.get(node.get("unit_type") or "")
+        if not p31:
+            missing.append(f"a P31 class for type {node.get('unit_type')} (waits on Panos)")
+        elif p31 not in proto.TYPE_QIDS.get(node.get("unit_type") or "", ()):
+            missing.append(f"P31 {p31} is not allowed by protocol.TYPE_QIDS")
+        country = proto.expected_country(node)
+        if not country:
+            missing.append(f"a country QID (country {(node.get('country') or {}).get('label')!r})")
+        if not links:
+            missing.append("a parent")
+        unit_ref = reference_for(node, "P31")
+        if unit_ref is None:
+            missing.append("a saved page of the unit (outcome ok, with a fetch date) for the references")
+        if missing:
+            return {**out, "review_ids": [], "reason": "cannot export, missing: " + "; ".join(missing)}
+        lines += [("CREATE", None), (f'LAST|Len|"{name}"', None), (f'LAST|Den|"{desc}"', None)]
+        lines += [(f'LAST|Aen|"{a}"', None) for a in node.get("aliases") or [] if _text_ok(a)]
+        lines.append((statement("LAST", "P31", p31, unit_ref), unit_ref))
+        for link in links:
+            ref = reference_for(node, "P749", link.get("parent_id"))
+            lines.append((statement("LAST", "P749", parent_qid(link, hierarchy), ref), ref))
+        ref = reference_for(node, "P17")
+        lines.append((statement("LAST", "P17", country, ref), ref))
+        website = node.get("website") or ""
+        if website.startswith(("http://", "https://")) and _text_ok(website):
+            lines.append((statement("LAST", "P856", website, unit_ref), unit_ref))
+    else:  # orphan
+        qid = node.get("qid") or ""
+        for link in links:
+            state = link.get("p749")
+            if state == "missing":
+                ref = reference_for(node, "P749", link.get("parent_id"))
+                if ref is None:
+                    missing.append(f"a saved page for the P749 to {parent_qid(link, hierarchy)}")
+                    continue
+                lines.append((statement(qid, "P749", parent_qid(link, hierarchy), ref), ref))
+            elif state == "present but different":
+                out["hand_edits"].append(
+                    f"hand edit: P749 to {parent_qid(link, hierarchy)} exists with another rank or qualifiers "
+                    f"(expected rank {link.get('rank')}, qualifiers {json.dumps(link.get('qualifiers') or {})})")
+        if missing:
+            return {**out, "review_ids": [], "hand_edits": [], "reason": "cannot export, missing: " + "; ".join(missing)}
+        if not lines:
+            reason = "no missing P749" + (" (hand edit only)" if out["hand_edits"] else "")
+            return {**out, "review_ids": [], "reason": reason}
+    return {**out, "status": "statement", "reason": "accepted", "lines": lines}
+
+
+def level_nodes(hierarchy: dict, level: int, under: Optional[Sequence[str]] = None) -> List[dict]:
+    """The reviewable nodes of one level, in file order, optionally only those under the
+    given parents (as `review sheet --under`). Pure."""
+    nodes = [n for n in conf.reviewable_nodes(hierarchy) if int(n.get("level") or 0) == int(level)]
+    if under:
+        from wikidata_discover.review import nodes_under
+        keep = set(nodes_under(hierarchy, under))
+        nodes = [n for n in nodes if n["node_id"] in keep]
+    return nodes
+
+
+def build(hierarchy: dict, reviews: Sequence[dict], protocol: dict, level: int = 1,
+          under: Optional[Sequence[str]] = None) -> Tuple[str, List[dict]]:
+    """(QuickStatements text, manifest rows) for one level. Pure."""
+    proto.validate(protocol)
+    text_lines: List[str] = []
+    manifest: List[dict] = []
+    for node in level_nodes(hierarchy, level, under):
+        plan = plan_node(node, hierarchy, reviews, protocol)
+        version = conf.current_version(node)
+        base = {"node_id": node["node_id"], "node_version": version, "review_ids": ";".join(plan["review_ids"])}
+        if plan["status"] != "statement":
+            manifest.append({**base, "line": "", "statement": "", "status": plan["status"], "reason": plan["reason"]})
+            for h in plan["hand_edits"]:
+                manifest.append({**base, "line": "", "statement": "", "status": "left_out", "reason": h})
+            continue
+        for text, ref in plan["lines"]:
+            text_lines.append(text)
+            manifest.append({**base, "line": str(len(text_lines)), "statement": text, "status": "statement",
+                             "reason": "accepted", "fact": (ref or {}).get("fact", ""),
+                             "evidence_id": (ref or {}).get("evidence_id", ""),
+                             "reference_url": (ref or {}).get("url", ""),
+                             "retrieved": qs_date((ref or {}).get("fetched_at")) or "" if ref else ""})
+        for h in plan["hand_edits"]:
+            manifest.append({**base, "line": "", "statement": "", "status": "left_out", "reason": h})
+    return ("\n".join(text_lines) + "\n" if text_lines else ""), manifest
+
+
+def build_export(hierarchy: dict, reviews: Sequence[dict], protocol: dict, level: int = 1,
+                 under: Optional[Sequence[str]] = None) -> str:
+    """The QuickStatements text alone; the interface `preupload.rebuild` calls. Pure."""
+    return build(hierarchy, reviews, protocol, level, under)[0]
+
+
+def add_fetch_dates(hierarchy: dict, dates: Dict[str, object]) -> dict:
+    """A copy of the hierarchy with `fetched_at` on each evidence entry whose id is in dates.
+    node_version does not change. Pure."""
+    doc = json.loads(json.dumps(hierarchy, default=str))
+    for n in doc.get("nodes") or []:
+        for e in n.get("evidence") or []:
+            d = dates.get(e.get("evidence_id") or "")
+            if d is not None:
+                e["fetched_at"] = d.isoformat() if isinstance(d, datetime) else str(d)
+    return doc
+
+
+# ─────────────────────────  I/O  ─────────────────────────
+
+def fetch_dates(evidence_ids: Sequence[str]) -> Dict[str, object]:
+    """{evidence_id: fetched_at} from the BigQuery evidence table (read only)."""
+    from google.cloud import bigquery
+    ids = sorted({e for e in evidence_ids if e})
+    if not ids:
+        return {}
+    client = bigquery.Client(project=config.GCP_PROJECT)
+    q = (f"SELECT evidence_id, MIN(fetched_at) AS fetched_at FROM `{config.GCP_PROJECT}.{config.RUNLOG_DATASET}.evidence` "
+         "WHERE evidence_id IN UNNEST(@ids) GROUP BY evidence_id")
+    job = client.query(q, job_config=bigquery.QueryJobConfig(
+        query_parameters=[bigquery.ArrayQueryParameter("ids", "STRING", ids)]))
+    return {r["evidence_id"]: r["fetched_at"] for r in job.result()}
+
+
+def write_manifest(path: Path, rows: Sequence[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=MANIFEST_COLUMNS, extrasaction="ignore")
+        w.writeheader()
+        for r in rows:
+            w.writerow({c: r.get(c, "") for c in MANIFEST_COLUMNS})
+
+
+def _git_commit() -> str:
+    try:
+        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True).stdout.strip()
+        return sha + ("-dirty" if dirty else "")
+    except Exception:
+        return ""
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    ap = argparse.ArgumentParser(prog="exporter", description=__doc__.split("\n\n")[1])
+    ap.add_argument("hierarchy")
+    ap.add_argument("--level", type=int, required=True, help="1 = schools, 2 = departments")
+    ap.add_argument("--under", nargs="+", metavar="PARENT", help="only units under these node ids or QIDs")
+    ap.add_argument("--protocol", help="review_protocol.json (default: the one at the repository root)")
+    ap.add_argument("--local", help="read reviews from this JSONL file instead of BigQuery")
+    ap.add_argument("--out", help="output folder (default: results/export/<QID>/<export id>)")
+    ap.add_argument("--no-dates", action="store_true",
+                    help="use the fetched_at already in the file (no BigQuery read); for tests and replays")
+    a = ap.parse_args(argv)
+    try:
+        protocol = proto.load(Path(a.protocol) if a.protocol else None)
+    except proto.ProtocolError as e:
+        console.print(f"[red]REFUSED: {e}. Nothing was exported.[/red]")
+        return 1
+    from wikidata_discover import review as R
+    hierarchy = conf.load_hierarchy(Path(a.hierarchy))
+    if not a.no_dates:
+        ids = [e.get("evidence_id") for n in hierarchy.get("nodes") or [] for e in n.get("evidence") or []]
+        hierarchy = add_fetch_dates(hierarchy, fetch_dates(ids))
+    reviews = R.read_reviews(hierarchy.get("university_qid"), Path(a.local) if a.local else None)
+    text, manifest = build(hierarchy, reviews, protocol, a.level, a.under)
+    qid = hierarchy.get("university_qid") or "unknown"
+    export_id = f"export-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{secrets.token_hex(3)}"
+    out = Path(a.out) if a.out else EXPORT_DIR / qid / export_id
+    out.mkdir(parents=True, exist_ok=True)
+    stem = f"{qid}_level{a.level}"
+    (out / f"{stem}.qs").write_text(text, encoding="utf-8")
+    write_manifest(out / f"{stem}_manifest.csv", manifest)
+    (out / "export_input.json").write_text(json.dumps(hierarchy, default=str), encoding="utf-8")
+    counts: Dict[str, int] = {}
+    for r in manifest:
+        if r["status"] != "statement" or r["statement"] == "CREATE":
+            key = "statement nodes" if r["status"] == "statement" else r["status"]
+            counts[key] = counts.get(key, 0) + 1
+    meta = {"export_id": export_id, "university_qid": qid, "level": a.level, "under": a.under,
+            "hierarchy": a.hierarchy, "run_id": hierarchy.get("run_id"), "git_commit": _git_commit(),
+            "protocol": protocol, "reviews_from": a.local or "bigquery", "lines": len(text.splitlines()),
+            "units": len({r["node_id"] for r in manifest}),
+            "exported_units": len({r["node_id"] for r in manifest if r["status"] == "statement"}),
+            "linked": sum(1 for r in manifest if r["status"] == "linked"),
+            "left_out": len({r["node_id"] for r in manifest if r["status"] == "left_out" and not r["line"]
+                             and r["reason"] and not r["reason"].startswith("hand edit")}),
+            "hand_edits": sum(1 for r in manifest if r["reason"].startswith("hand edit")),
+            "written": datetime.now(timezone.utc).isoformat()}
+    (out / "export_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    console.print(json.dumps({k: meta[k] for k in ("lines", "units", "exported_units", "linked", "left_out",
+                                                   "hand_edits")}))
+    console.print(f"Wrote {out}. Preview it in QuickStatements; do not run it. Check it first with:\n"
+                  f"  python -m wikidata_discover.preupload {out / (stem + '.qs')} {out / (stem + '_manifest.csv')} "
+                  f"{out / 'export_input.json'}" + (f" --local {a.local}" if a.local else ""))
+    console.print("Nothing was written to Wikidata.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

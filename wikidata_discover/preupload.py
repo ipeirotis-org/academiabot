@@ -243,13 +243,25 @@ def check(qs_text: str, manifest: Sequence[dict], hierarchy: dict, reviews: Sequ
     return problems
 
 
-def rebuild(hierarchy: dict, reviews: Sequence[dict], protocol: dict) -> Optional[str]:
-    """The export rebuilt with Anya's exporter, or None while it does not exist."""
+def manifest_level(manifest: Sequence[dict], hierarchy: dict) -> Optional[int]:
+    """The one level of the nodes in the manifest, or None when there are none or several
+    (Anya, week 9: one file per level). Pure."""
+    by_id = {n["node_id"]: n for n in hierarchy.get("nodes") or []}
+    levels = {int(by_id[r["node_id"]].get("level") or 0) for r in manifest if r.get("node_id") in by_id}
+    return levels.pop() if len(levels) == 1 else None
+
+
+def rebuild(hierarchy: dict, reviews: Sequence[dict], protocol: dict, level: Optional[int] = None,
+            under: Optional[Sequence[str]] = None) -> Optional[str]:
+    """The export rebuilt with Anya's exporter, or None while it does not exist. `level` and
+    `under` (added in week 9) rebuild the same level and units as the file."""
     try:
         from wikidata_discover import exporter  # noqa: F401  (Anya's week 9 exporter)
     except ImportError:
         return None
-    return exporter.build_export(hierarchy, reviews, protocol)
+    if level is None:
+        return exporter.build_export(hierarchy, reviews, protocol)
+    return exporter.build_export(hierarchy, reviews, protocol, level=level, under=under)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -273,16 +285,18 @@ def main(argv: Optional[List[str]] = None) -> int:
     reviews = R.read_reviews(hierarchy.get("university_qid"), Path(args.local) if args.local else None)
     scope = R.nodes_under(hierarchy, args.under) if args.under else None
     text = Path(args.export).read_text(encoding="utf-8")
-    rebuilt = rebuild(hierarchy, reviews, protocol)
-    problems = check(text, read_manifest(Path(args.manifest)), hierarchy, reviews, protocol, scope, rebuilt)
+    manifest = read_manifest(Path(args.manifest))
+    rebuilt = None if args.no_rebuild else rebuild(hierarchy, reviews, protocol, manifest_level(manifest, hierarchy),
+                                                   args.under)
+    problems = check(text, manifest, hierarchy, reviews, protocol, scope, rebuilt)
     if rebuilt is None and not args.no_rebuild:
-        problems.append("the export was not rebuilt: there is no exporter yet (use --no-rebuild only until it exists)")
+        problems.append("the export was not rebuilt: there is no exporter (use --no-rebuild only until it exists)")
     for p in problems:
         console.print(f"[red]{p}[/red]")
     if problems:
         console.print(f"[red]REFUSED: {len(problems)} problems.[/red]")
         return 1
-    note = " The rebuild step did not run (no exporter yet)." if rebuilt is None else ""
+    note = " The rebuild step did not run (--no-rebuild)." if rebuilt is None else ""
     console.print(f"[green]PASSED: {len(read_lines(text))} statement lines.{note}[/green]")
     return 0
 
