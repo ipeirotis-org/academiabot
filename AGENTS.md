@@ -1123,6 +1123,15 @@ How it works today (`wikidata_discover/run_log.py`; every column is explained in
   code came in by a merge of `claude/shuo-week8` (PR 32 was closed without a merge), with his okay.
   The real export waits on Panos: `review_protocol.json` (Shuo's draft) counts accepts from shuo
   and panos only.
+- Week 9 `apply_fixes` (2026-12-18): `python -m wikidata_discover.apply_fixes HIERARCHY.json [--local
+  reviews.jsonl] [--no-realign] [--dry-run]` applies each reviewer's latest "fix" on a unit's current
+  version (rules in the module docstring). Pages named in a fix are fetched and saved; a node without a
+  QID whose searched fields changed goes through `alignment.align_unit` again; every parent link's P749
+  is read again by SPARQL (read only); node_version changes, so the unit needs a new accept. Two
+  reviewers who fix one field differently are a conflict and change nothing. The node id never
+  changes; the id register learns a new name at the next `discover` run, not here. It writes
+  `results/hierarchy/<QID>.json` and, with the old file, `runs/apply-fixes-<time>/hierarchy/` in the
+  bucket. No `nodes` rows are written.
 - `docs/PANOS_RULES_MEETING.md`: one page with the 5 proposed decisions and 13 open questions.
   Canonical: a Wikipedia sitelink, then more statements, then the lower Q-number. Known
   limitations: Wikidata redirects (merged items) are not resolved on later runs; the mapping
