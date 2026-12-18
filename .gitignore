@@ -84,8 +84,16 @@ wikidata_discover/results/subunits/
 wikidata_discover/results/page_checks/
 wikidata_discover/results/verifier/
 wikidata_discover/results/setup_choice/
+wikidata_discover/results/confidence/
+wikidata_discover/results/review/
 # Week 5 hierarchy files and the local read-only register copy (the bucket keeps both)
 wikidata_discover/results/hierarchy/
 # Week 6 check outputs and A1 decisions (the bucket keeps the A1 run)
 wikidata_discover/results/week6/
 wikidata_discover/results/a1/
+# Week 9 preview exports made from fake accepts: never commit, never upload
+wikidata_discover/results/week9/
+**/DO_NOT_UPLOAD*
+
+# Export files (rebuilt from the hierarchy file and the reviews table)
+wikidata_discover/results/export/

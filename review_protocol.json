@@ -1,0 +1,8 @@
+{
+  "required_accepts": 1,
+  "reviewers": ["anya", "shuo", "panos"],
+  "sources": ["expert"],
+  "reject_blocks": true,
+  "fix_blocks": true,
+  "url_checked_required": true
+}

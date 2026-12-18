@@ -75,6 +75,11 @@ the heading "Academic Departments and Programs", so the page does not settle it.
 
 A campus is a place. Record it with type campus.
 
+**Campus type: Q209465, decided by Anya, approved by Panos, 2026-12-18.** A new campus gets P31 = campus (Q209465), not
+satellite campus (Q4819632). Its link to the university is P749, as for every other unit. The
+9 new NYU study-away sites use this class. NYU Berlin already exists on Wikidata (Q99285162,
+P31 = campus), so it gets only the missing P749. P31 on existing items does not change.
+
 A campus can have its own schools, and it can be in another country. Record a campus's
 country from the campus's own page. Never copy the country from the parent university.
 
@@ -414,3 +419,24 @@ written before. Their reasons still say "to confirm with Panos", which means the
   A department and the degree program of the same field stay two units, with a flag, unless they
   have the same website. Two Wikidata items for one unit: one node keeps the first QID, and the
   second goes to `wikidata_duplicates`.
+
+## 13. Both items of a duplicate pair get the parent link (2026-12-18)
+
+Decided by Anya, 2026-12-18.
+
+**Case.** One unit can have two items on Wikidata. An example is the Grossman Long Island School of
+Medicine: Q107684047 and Q135067824. Before this rule, the export linked only the item that we chose.
+
+**Decision.** When a unit has a confirmed duplicate, the export adds the missing P749 to both items,
+with the same reference.
+
+- **Confirmed** means that a person accepted the unit and its row showed both QIDs
+  (`wikidata_duplicates` on the review sheet). A search candidate is not a confirmed duplicate.
+- An item that already has the right P749 gets no line. The export reads both items from Wikidata first.
+- An item that was merged (a redirect), or that is another unit in the file, gets no line.
+- The manifest lists each extra line with the reason "duplicate of" and the QID of the chosen item.
+- The pair stays flagged as a possible merge, in `wikidata_duplicates` and in the review proposals
+  list. A person decides. We never merge items (section 9.4).
+
+**Reason.** Both items describe the same unit, so the parent link is true for both. If a person
+merges the items later, the links become one.
