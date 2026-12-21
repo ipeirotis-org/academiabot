@@ -453,16 +453,18 @@ Tests: `tests/test_verifier.py`, `tests/test_setup_choice.py`, and the week 6 pa
 
 Students on this project direct agents; they do not write most of the code. There are two
 students with two tracks in `TASKS.md`: Anya builds the hierarchy, aligned with Wikidata and with
-evidence for every unit (section 5); Shuo checks it with other LLMs, the evidence, and people
-(section 6). Each also owns two research questions (section 8), and the measurements they need
-are part of the weekly tasks. So:
+evidence for every unit; Shuo checks it with other LLMs, the evidence, and people. Each also
+owns two research questions (the Research questions section). From Nov 30 to Dec 17 both tracks
+work toward one goal: the first Wikidata upload, of the departments of Stern, Courant and
+Steinhardt. So:
 
 - Work on exactly the track and week in `TASKS.md` that the student names. Do not start the next one.
-- Build to the full specification for that week in `SPECS.md`. `TASKS.md` has the short version for
+- Build to the full specification for that week in `SPECS.md` ("The plan from Nov 30 to Dec 17"
+  maps each dated week of `TASKS.md` to its sections). `TASKS.md` has the short version for
   the student. If you change a week, change it in both files in the same pull request.
-- The acceptance test is the "You check it by" steps for that week in `TASKS.md`, plus the **Tests**
+- The acceptance test is the checkbox for that week in `TASKS.md` (its "Done when", where it has one), plus the **Tests**
   list for that week in `SPECS.md`. Write each Tests item as a pytest test. Make them all pass and
-  show them passing. Since 2026-11-04 `TASKS.md` keeps at most 5 build items and 5 checks per week;
+  show them passing. Since 2026-11-29 `TASKS.md` keeps two or three checkboxes per student per week;
   put any new edge case in `SPECS.md`, not in `TASKS.md`.
 - Open each pull request against `master`. Pull request 21 (Anya's week 4) was opened against
   `anya-week-3` after that branch was already merged, so its work missed `master` until pull
@@ -509,7 +511,7 @@ Follow these STE rules:
 - Use the active voice. Use the passive only when the actor is unknown or not important.
 - Keep one topic per paragraph, and 6 sentences or fewer per paragraph.
 - Use one word for one meaning. Use the same term for the same thing in all files (the
-  glossary in `TASKS.md` section 12 is the reference). Do not change words for variety.
+  glossary at the end of `TASKS.md` is the reference). Do not change words for variety.
 - Use simple tenses: present, past, future. Do not use "-ing" words as verbs.
 - Prefer a single verb to a phrasal verb: "start", not "kick off"; "find", not "figure out".
 - Keep "a", "an" and "the". Do not write in telegraphic style.
@@ -543,11 +545,11 @@ it's Y", "dive into", or "robust".
 7. ~~No tests exist~~ Fixed: `tests/test_fuzzy.py` covers `normalize_name` and `is_fuzzy_match`
 8. Discovery only goes one level deep (schools). Departments are the current work; see TASKS.md
 9. `discover` uses `extract_divisions_best_available()` (first provider that answers), not the ensemble that
-   scored best in eval. Wiring the ensemble into `discover` is Anya's week 8 (TASKS.md)
+   scored best in eval. Wiring the ensemble into `discover` is Anya's week 8 (SPECS.md, moved to January)
 10. Web search is enabled only for OpenAI. Anthropic and Gemini extraction has no search or grounding tool.
     Fix is Anya's week 4 (TASKS.md)
 11. `to_qs_wikidata.py` links new items to the university with P361, but the data model says P749 is primary.
-    Fix when the exporter is reworked in Anya's week 9 (TASKS.md)
+    Fix when the exporter is reworked in Anya's week 9 (SPECS.md; Nov 30 to Dec 6 in TASKS.md)
 12. ~~`choose_match()` could never return an orphan: it compared the whole `ORPHAN:QID` token to bare QIDs~~
     Fixed: `parse_match_answer()` handles QID, ORPHAN:QID, and NONE, with tests
 13. ~~Every Gemini call failed with `Part.from_text() takes 1 positional argument`: the code used an
