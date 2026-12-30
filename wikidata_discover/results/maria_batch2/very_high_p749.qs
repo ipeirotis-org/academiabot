@@ -1,0 +1,14 @@
+Q7895843|P749|Q940690|S854|"https://law.umkc.edu/"|S813|+2026-12-30T00:00:00Z/11
+Q101015273|P749|Q1472663|S854|"https://www.uab.edu/soph/"|S813|+2026-12-30T00:00:00Z/11
+Q14706210|P749|Q762266|S854|"https://www.cuny.edu/about/colleges/"|S813|+2026-12-30T00:00:00Z/11
+Q7895796|P749|Q238101|S854|"https://cse.umn.edu/"|S813|+2026-12-30T00:00:00Z/11
+Q107684046|P749|Q49210|S854|"https://as.nyu.edu/"|S813|+2026-12-30T00:00:00Z/11
+Q101030467|P749|Q1068752|S854|"https://cnahs.howard.edu/"|S813|+2026-12-30T00:00:00Z/11
+Q7896696|P749|Q3551751|S854|"https://www.udc.edu/cc/"|S813|+2026-12-30T00:00:00Z/11
+Q101028472|P749|Q1872239|S854|"https://www.latech.edu/applied-natural-sciences/"|S813|+2026-12-30T00:00:00Z/11
+Q5020944|P749|Q1066989|S854|"https://www.alliant.edu/schools/cspp"|S813|+2026-12-30T00:00:00Z/11
+Q63441029|P749|Q131252|S854|"https://www.uchicago.edu/education-and-research/global-campuses-and-centers"|S813|+2026-12-30T00:00:00Z/11
+Q101015635|P749|Q1474105|S854|"https://www.wku.edu/cebs/"|S813|+2026-12-30T00:00:00Z/11
+Q101024659|P749|Q1317143|S854|"https://louisville.edu/dentistry"|S813|+2026-12-30T00:00:00Z/11
+Q96418922|P749|Q7896431|S854|"https://med.uth.edu/"|S813|+2026-12-30T00:00:00Z/11
+Q123226152|P749|Q6843477|S854|"https://www.midwestern.edu/academics/our-colleges/college-of-dental-medicine-arizona"|S813|+2026-12-30T00:00:00Z/11
